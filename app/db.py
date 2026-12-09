@@ -1,0 +1,107 @@
+from datetime import datetime
+
+from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
+                        UniqueConstraint, create_engine)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
+
+from .config import DATABASE_URL, DEFAULT_HISTORY_DAYS
+
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Profile(Base):
+    """Profile settings live in the database and are edited from the settings page.
+    Nothing about the user is written in the code."""
+    __tablename__ = "profile"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    chesscom_username: Mapped[str | None] = mapped_column(String(64))
+    lichess_username: Mapped[str | None] = mapped_column(String(64))
+    history_days: Mapped[int] = mapped_column(Integer, default=DEFAULT_HISTORY_DAYS)
+    last_sync: Mapped[datetime | None] = mapped_column(DateTime)
+    # How far back each site has been fully downloaded (reset when the username changes).
+    chesscom_fetched_from: Mapped[datetime | None] = mapped_column(DateTime)
+    lichess_fetched_from: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class Game(Base):
+    __tablename__ = "games"
+    __table_args__ = (UniqueConstraint("source", "external_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(16))          # chesscom | lichess
+    external_id: Mapped[str] = mapped_column(String(128))
+    username: Mapped[str] = mapped_column(String(64), index=True)  # lowercased
+    url: Mapped[str | None] = mapped_column(String(255))
+    played_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    time_class: Mapped[str] = mapped_column(String(16))      # bullet blitz rapid classical daily
+    time_control: Mapped[str | None] = mapped_column(String(32))
+    color: Mapped[str] = mapped_column(String(5))            # white | black
+    result: Mapped[str] = mapped_column(String(5))           # win | loss | draw
+    my_rating: Mapped[int | None] = mapped_column(Integer)
+    opp_name: Mapped[str | None] = mapped_column(String(64))
+    opp_rating: Mapped[int | None] = mapped_column(Integer)
+    eco: Mapped[str | None] = mapped_column(String(8))
+    opening: Mapped[str | None] = mapped_column(String(160))
+    pgn: Mapped[str] = mapped_column(Text)
+    analyzed: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    analysis_failed: Mapped[bool] = mapped_column(Boolean, default=False)
+    my_moves: Mapped[int | None] = mapped_column(Integer)
+    avg_cp_loss: Mapped[float | None] = mapped_column(Float)
+    accuracy: Mapped[float | None] = mapped_column(Float)
+    mistakes: Mapped[list["Mistake"]] = relationship(
+        back_populates="game", cascade="all, delete-orphan", order_by="Mistake.ply")
+
+
+class Mistake(Base):
+    __tablename__ = "mistakes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    game_id: Mapped[int] = mapped_column(ForeignKey("games.id", ondelete="CASCADE"), index=True)
+    ply: Mapped[int] = mapped_column(Integer)
+    move_number: Mapped[int] = mapped_column(Integer)
+    phase: Mapped[str] = mapped_column(String(12))           # opening middlegame endgame
+    category: Mapped[str] = mapped_column(String(24), index=True)
+    severity: Mapped[str] = mapped_column(String(12))        # mistake | blunder
+    played: Mapped[str] = mapped_column(String(12))
+    best: Mapped[str | None] = mapped_column(String(12))
+    opp_reply: Mapped[str | None] = mapped_column(String(12))
+    cp_loss: Mapped[int] = mapped_column(Integer)
+    win_drop: Mapped[float] = mapped_column(Float)
+    fen_before: Mapped[str] = mapped_column(String(100))
+    clock_left: Mapped[float | None] = mapped_column(Float)  # seconds
+    time_trouble: Mapped[bool] = mapped_column(Boolean, default=False)
+    game: Mapped[Game] = relationship(back_populates="mistakes")
+
+
+class Focus(Base):
+    """A topic you decided to work on, so we can compare before/after."""
+    __tablename__ = "focus"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category: Mapped[str] = mapped_column(String(24))
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime)
+    note: Mapped[str | None] = mapped_column(String(255))
+
+
+def init_db() -> None:
+    Base.metadata.create_all(engine)
+    with SessionLocal() as s:
+        if s.get(Profile, 1) is None:
+            s.add(Profile(id=1, history_days=DEFAULT_HISTORY_DAYS))
+            s.commit()
+
+
+def get_profile(s) -> Profile:
+    p = s.get(Profile, 1)
+    if p is None:
+        p = Profile(id=1, history_days=DEFAULT_HISTORY_DAYS)
+        s.add(p)
+        s.commit()
+    return p
+
+
+def my_usernames(p: Profile) -> list[str]:
+    return [u.lower() for u in (p.chesscom_username, p.lichess_username) if u]

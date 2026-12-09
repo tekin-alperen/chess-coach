@@ -1,0 +1,33 @@
+# Chess Coach
+
+Chess.com (ve istersen Lichess) oyunlarını her gün çeker, Stockfish ile tarar, hataları türlerine ayırır ve gelişimini gösterir.
+
+## Railway kurulumu
+1. Bu klasörü bir GitHub deposuna yükle. Railway'de **New Project > Deploy from GitHub repo** ile bağla. Dockerfile otomatik bulunur, Stockfish içine kurulur.
+2. Aynı projeye **Postgres** ekle (New > Database > PostgreSQL).
+3. Uygulama servisinin **Variables** kısmına `DATABASE_URL` ekle ve değer olarak `${{Postgres.DATABASE_URL}}` yaz.
+4. **Settings > Networking > Generate Domain** ile bir adres al ve aç.
+5. Açılan ayarlar sayfasına Chess.com kullanıcı adını yaz, **Kaydet ve güncelle**'ye bas. İlk analiz 3 aylık oyunları tarar, oyun sayına göre bir süre alır. Sayfa analiz edilen oyunlarla dolmaya başlar.
+
+Sonrasında her gün 09:00 UTC'de (New York saatiyle sabah 4) yeni oyunlar kendiliğinden çekilir. İstediğin zaman **Şimdi güncelle** de diyebilirsin.
+
+## Ayarlar
+Kullanıcı adları ve geçmiş süresi (varsayılan 90 gün) sayfadaki **Ayarlar**'dan değişir, kodda yazmaz.
+
+İstersen Railway'de şu değişkenleri de verebilirsin, hepsi isteğe bağlı:
+- `SYNC_HOUR_UTC`: günlük çalışma saati, varsayılan 9.
+- `ANALYSIS_DEPTH`: Stockfish derinliği, varsayılan 12. Düşürürsen hızlanır, yükseltirsen daha isabetli olur.
+- `ENGINE_THREADS`: Stockfish çekirdek sayısı, varsayılan 1.
+
+## Hata türleri nasıl belirleniyor
+Bir hamle kazanma şansını %20'den fazla düşürürse hata, %30'dan fazla düşürürse büyük hata (blunder) sayılır. Sonra türüne bakılır:
+- **Boşta taş bırakma:** Hamlenden sonra rakibin en iyi cevabı korumasız ya da ucuza alınabilen bir taşını alıyor.
+- **Rakibin tehdidini görmeme:** Taş zaten tehdit altındaydı ve görmedin, mat tehdidini kaçırdın ya da şah çekmeyi hesaplamadın.
+- **Kaçırılan taktik:** Senin için bir mat, taş alma ya da şahla kazandıran hamle vardı ve oynamadın.
+- Kalan hatalar oyunun evresine göre ayrılır: **açılış hatası**, **orta oyunda plansızlık** ya da **oyun sonu hatası**.
+
+Bu ayrım basit kurallara dayanıyor, kusursuz değil. Ama aynı türün haftadan haftaya nasıl değiştiğini görmek için yeterli.
+
+## Yerelde çalıştırma
+    pip install -r requirements.txt     # ve Stockfish kur (STOCKFISH_PATH ile yolunu ver)
+    uvicorn app.main:app --reload

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if status.running %}<meta http-equiv="refresh" content="20">{% endif %}
+<title>{% block title %}Chess Coach{% endblock %}</title>
+<style>
+  :root { --bg:#f5f4ef; --card:#fff; --ink:#1d2125; --mute:#6b7177; --line:#e4e1d8; --acc:#2f6f4f; --acc2:#d9e9df; --warn:#b45309; --bad:#b91c1c; --good:#15803d; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141816; --card:#1c221f; --ink:#e7ebe7; --mute:#9aa39d; --line:#2b332e; --acc:#5fbf8a; --acc2:#24352b; --warn:#e0a24a; --bad:#f07070; --good:#6fd49a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  header { border-bottom:1px solid var(--line); background:var(--card); }
+  header .in { max-width:1040px; margin:0 auto; padding:10px 16px; display:flex; gap:18px; align-items:center; }
+  header a { color:var(--ink); text-decoration:none; }
+  header .brand { font-weight:650; margin-right:auto; }
+  main { max-width:1040px; margin:0 auto; padding:20px 16px 60px; }
+  a { color:var(--acc); }
+  h1 { font-size:1.5rem; margin:.1em 0 .3em; }
+  h2 { font-size:1.05rem; margin:0 0 .7em; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:16px; }
+  .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); }
+  .stats { display:grid; gap:12px; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); }
+  .stat .num { font-size:1.7rem; font-weight:650; font-variant-numeric:tabular-nums; }
+  .stat .lbl { color:var(--mute); font-size:.85rem; }
+  input, select, button { font:inherit; padding:7px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  button { background:var(--acc); color:#fff; border:0; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--mute); border:1px solid var(--line); }
+  form.row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0; }
+  label.f { display:block; margin:0 0 12px; } label.f span { display:block; font-size:.85rem; color:var(--mute); margin-bottom:3px; }
+  .mute { color:var(--mute); font-size:.88rem; }
+  table { width:100%; border-collapse:collapse; font-size:.9rem; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:500; font-size:.82rem; }
+  td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
+  .blunder { color:var(--bad); font-weight:600; } .mistake { color:var(--warn); font-weight:600; }
+  .up { color:var(--bad); } .down { color:var(--good); }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:.78rem; background:var(--acc2); }
+  .meter { height:8px; background:var(--line); border-radius:4px; overflow:hidden; min-width:60px; }
+  .meter i { display:block; height:100%; background:var(--acc); }
+  .bars { display:flex; align-items:flex-end; gap:6px; margin-top:6px; }
+  .bars .col { flex:1; display:flex; flex-direction:column; align-items:center; min-width:0; }
+  .bars .track { height:110px; width:100%; display:flex; align-items:flex-end; }
+  .bars .bar { width:100%; background:var(--acc); border-radius:4px 4px 0 0; min-height:2px; }
+  .bars .v { font-size:.72rem; color:var(--ink); margin-bottom:2px; font-variant-numeric:tabular-nums; }
+  .bars .x { font-size:.68rem; color:var(--mute); margin-top:4px; white-space:nowrap; }
+  .notice { background:var(--acc2); border-radius:10px; padding:10px 14px; margin-bottom:16px; }
+  .err { color:var(--bad); }
+  ul.comments { margin:0; padding-left:1.1em; } ul.comments li { margin:.35em 0; }
+  .pager { display:flex; gap:8px; align-items:center; margin-top:12px; }
+</style>
+</head>
+<body>
+<header><div class="in">
+  <a class="brand" href="/">♞ Chess Coach</a>
+  <a href="/">Özet</a>
+  <a href="/games">Oyunlar</a>
+  <a href="/settings">Ayarlar</a>
+</div></header>
+<main>
+{% if status.running %}
+<div class="notice">Güncelleniyor: {{ status.message }}. Sayfa kendini yenileyecek.</div>
+{% elif status.errors %}
+<div class="notice err">Son güncellemede sorun çıktı: {{ status.errors | join(" · ") }}</div>
+{% endif %}
+{% block body %}{% endblock %}
+</main>
+</body></html>
