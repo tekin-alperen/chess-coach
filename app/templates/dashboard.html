@@ -3,6 +3,7 @@
 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-bottom:14px">
   <div style="margin-right:auto">
     <h1>{{ p.chesscom_username or p.lichess_username }}</h1>
+    <div class="mute">{% if p.chesscom_username %}Chess.com: {{ p.chesscom_username }}{% endif %}{% if p.chesscom_username and p.lichess_username %} · {% endif %}{% if p.lichess_username %}Lichess: {{ p.lichess_username }}{% endif %}</div>
     <div class="mute">
       {{ analyzed }}/{{ total }} oyun analiz edildi · son {{ p.history_days }} gün ·
       son güncelleme {{ p.last_sync | dt }} UTC · her gün {{ sync_hour }}:00 UTC'de otomatik
