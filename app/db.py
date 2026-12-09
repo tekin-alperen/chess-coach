@@ -4,7 +4,7 @@ from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, T
                         UniqueConstraint, create_engine)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
-from .config import DATABASE_URL, DEFAULT_HISTORY_DAYS
+from .config import DATABASE_URL, DEFAULT_HISTORY_DAYS, load_profile_config
 
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
@@ -88,10 +88,22 @@ class Focus(Base):
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    apply_profile_config()
+
+
+def apply_profile_config() -> None:
+    """profile.json is the source of truth; copy it into the database on every start."""
+    cfg = load_profile_config()
     with SessionLocal() as s:
-        if s.get(Profile, 1) is None:
-            s.add(Profile(id=1, history_days=DEFAULT_HISTORY_DAYS))
-            s.commit()
+        p = get_profile(s)
+        if (cfg["chesscom_username"] or "").lower() != (p.chesscom_username or "").lower():
+            p.chesscom_fetched_from = None
+        if (cfg["lichess_username"] or "").lower() != (p.lichess_username or "").lower():
+            p.lichess_fetched_from = None
+        p.chesscom_username = cfg["chesscom_username"]
+        p.lichess_username = cfg["lichess_username"]
+        p.history_days = cfg["history_days"]
+        s.commit()
 
 
 def get_profile(s) -> Profile:

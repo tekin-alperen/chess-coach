@@ -35,6 +35,11 @@ scheduler = BackgroundScheduler(timezone="UTC")
 @asynccontextmanager
 async def lifespan(app):
     init_db()
+    with SessionLocal() as s:
+        p = get_profile(s)
+        # First start, or the username in profile.json changed: fetch right away.
+        if my_usernames(p) and not s.scalar(select(func.count()).select_from(Game).where(mine(p))):
+            run_sync_in_background()
     if ENABLE_SCHEDULER:
         scheduler.add_job(run_sync, "cron", hour=SYNC_HOUR_UTC, minute=0, id="daily",
                           replace_existing=True, max_instances=1, coalesce=True)
@@ -67,39 +72,13 @@ def dashboard(request: Request):
     with SessionLocal() as s:
         p = get_profile(s)
         if not my_usernames(p):
-            return RedirectResponse("/settings", status_code=303)
+            return HTMLResponse("profile.json içinde kullanıcı adı yok.", status_code=500)
         total = s.scalar(select(func.count()).select_from(Game).where(mine(p)))
         analyzed = s.scalar(select(func.count()).select_from(Game)
                             .where(mine(p), Game.analyzed.is_(True)))
         data = insights.build(s, p)
         return _page(request, "dashboard.html", p=p, d=data, total=total, analyzed=analyzed,
                      categories=CATEGORY_LABELS, sync_hour=SYNC_HOUR_UTC)
-
-
-@app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, saved: int = 0):
-    with SessionLocal() as s:
-        return _page(request, "settings.html", p=get_profile(s), saved=saved)
-
-
-@app.post("/settings")
-def settings_save(chesscom_username: str = Form(""), lichess_username: str = Form(""),
-                  history_days: int = Form(90)):
-    with SessionLocal() as s:
-        p = get_profile(s)
-        cc, li = chesscom_username.strip() or None, lichess_username.strip() or None
-        if (cc or "").lower() != (p.chesscom_username or "").lower():
-            p.chesscom_fetched_from = None
-        if (li or "").lower() != (p.lichess_username or "").lower():
-            p.lichess_fetched_from = None
-        p.chesscom_username, p.lichess_username = cc, li
-        p.history_days = max(7, min(730, history_days))
-        s.commit()
-        has_user = bool(my_usernames(p))
-    if has_user:
-        run_sync_in_background()
-        return RedirectResponse("/", status_code=303)
-    return RedirectResponse("/settings?saved=1", status_code=303)
 
 
 @app.post("/sync")

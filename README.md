@@ -7,12 +7,16 @@ Chess.com (ve istersen Lichess) oyunlarını her gün çeker, Stockfish ile tara
 2. Aynı projeye **Postgres** ekle (New > Database > PostgreSQL).
 3. Uygulama servisinin **Variables** kısmına `DATABASE_URL` ekle ve değer olarak `${{Postgres.DATABASE_URL}}` yaz.
 4. **Settings > Networking > Generate Domain** ile bir adres al ve aç.
-5. Açılan ayarlar sayfasına Chess.com kullanıcı adını yaz, **Kaydet ve güncelle**'ye bas. İlk analiz 3 aylık oyunları tarar, oyun sayına göre bir süre alır. Sayfa analiz edilen oyunlarla dolmaya başlar.
+5. Sayfayı aç. İlk açılışta oyunlar kendiliğinden inip analiz edilmeye başlar. 3 aylık oyunların taranması oyun sayına göre bir süre alır, sayfa bu sırada dolar.
 
 Sonrasında her gün 09:00 UTC'de (New York saatiyle sabah 4) yeni oyunlar kendiliğinden çekilir. İstediğin zaman **Şimdi güncelle** de diyebilirsin.
 
-## Ayarlar
-Kullanıcı adları ve geçmiş süresi (varsayılan 90 gün) sayfadaki **Ayarlar**'dan değişir, kodda yazmaz.
+## Profil
+Kimin oyunlarının analiz edileceği kodda değil, `profile.json` dosyasında yazar:
+
+    { "chesscom_username": "alperentekn", "lichess_username": "", "history_days": 90 }
+
+Değiştirmek için bu dosyayı düzenleyip push etmen yeter. Railway'de `CHESSCOM_USERNAME`, `LICHESS_USERNAME` ya da `HISTORY_DAYS` değişkeni verirsen dosyadaki değerin yerine o kullanılır.
 
 İstersen Railway'de şu değişkenleri de verebilirsin, hepsi isteğe bağlı:
 - `SYNC_HOUR_UTC`: günlük çalışma saati, varsayılan 9.
