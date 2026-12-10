@@ -19,6 +19,9 @@ ANALYSIS_DEPTH = int(os.getenv("ANALYSIS_DEPTH", "12"))
 ENGINE_THREADS = int(os.getenv("ENGINE_THREADS", "1"))
 SYNC_HOUR_UTC = int(os.getenv("SYNC_HOUR_UTC", "9"))
 ENABLE_SCHEDULER = os.getenv("ENABLE_SCHEDULER", "1") == "1"
+# Public demo: visitors can look but cannot start a sync or change the focus topic.
+# The daily scheduled sync still runs.
+READ_ONLY = os.getenv("READ_ONLY", "0") == "1"
 DEFAULT_HISTORY_DAYS = int(os.getenv("DEFAULT_HISTORY_DAYS", "90"))
 USER_AGENT = os.getenv("HTTP_USER_AGENT", "chess-coach personal analysis app")
 
