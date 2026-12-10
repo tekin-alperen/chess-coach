@@ -2,17 +2,28 @@
 Run by hand with:  python -m app.pipeline"""
 import logging
 import threading
+import time
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, and_, select
 
-from .analyzer import analyze_pgn, open_engine
+from .analyzer import analyze_pgn, close_engine, open_engine
 from .db import Game, Mistake, SessionLocal, get_profile, init_db
 from .fetchers import fetch_chesscom, fetch_lichess
 
 log = logging.getLogger("pipeline")
 _lock = threading.Lock()
 status = {"running": False, "message": "", "started": None, "finished": None, "errors": []}
+
+
+def err_text(e: BaseException) -> str:
+    msg = str(e).strip()
+    return f"{type(e).__name__}: {msg}" if msg else type(e).__name__
+
+
+def has_pending(s, p) -> bool:
+    return s.scalar(select(func.count()).select_from(Game).where(
+        mine(p), Game.analyzed.is_(False), Game.analysis_failed.is_(False))) > 0
 
 
 def mine(p):
@@ -56,7 +67,7 @@ def fetch_new() -> int:
                 games = fn(user, since)
             except Exception as e:  # keep going with the other site
                 log.exception("fetch failed")
-                status["errors"].append(f"{source}: {e}")
+                status["errors"].append(f"{source}: {err_text(e)}")
                 continue
             setattr(p, attr, since if fetched_from is None else min(fetched_from, since))
             existing = set(s.scalars(select(Game.external_id).where(Game.source == source)))
@@ -90,12 +101,12 @@ def analyze_pending(max_games: int | None = None) -> int:
                 try:
                     r = analyze_pgn(g.pgn, g.color, engine, g.time_control)
                 except Exception as e:
-                    log.warning("analysis failed for %s: %s", gid, e)
+                    log.warning("analysis failed for game %s: %s", gid, err_text(e))
                     g.analysis_failed = True
                     s.commit()
-                    if "engine" in str(e).lower():
-                        engine.quit()
-                        engine = open_engine()
+                    # The engine may be stuck or dead after a failure; start a fresh one.
+                    close_engine(engine)
+                    engine = open_engine()
                     continue
                 g.mistakes.clear()
                 for m in r["mistakes"]:
@@ -105,7 +116,7 @@ def analyze_pending(max_games: int | None = None) -> int:
                 s.commit()
                 done += 1
     finally:
-        engine.quit()
+        close_engine(engine)
     return done
 
 
@@ -122,17 +133,22 @@ def run_sync() -> None:
         status["message"] = f"Bitti: {added} yeni oyun, {analyzed} oyun analiz edildi"
     except Exception as e:
         log.exception("sync failed")
-        status["errors"].append(str(e))
+        status["errors"].append(err_text(e))
         status["message"] = "Hata ile bitti"
     finally:
         status.update(running=False, finished=datetime.utcnow())
         _lock.release()
 
 
-def run_sync_in_background() -> bool:
+def run_sync_in_background(delay: float = 0) -> bool:
     if status["running"]:
         return False
-    threading.Thread(target=run_sync, daemon=True).start()
+
+    def go():
+        if delay:
+            time.sleep(delay)
+        run_sync()
+    threading.Thread(target=go, daemon=True).start()
     return True
 
 

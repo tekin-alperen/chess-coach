@@ -1,5 +1,6 @@
 """Stockfish analysis and mistake classification."""
 import math
+import time
 
 import chess
 import chess.engine
@@ -24,10 +25,28 @@ CATEGORY_LABELS = {
 PHASE_LABELS = {"opening": "Açılış", "middlegame": "Orta oyun", "endgame": "Oyun sonu"}
 
 
-def open_engine() -> chess.engine.SimpleEngine:
-    e = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH)
-    e.configure({"Threads": ENGINE_THREADS, "Hash": 64})
-    return e
+def open_engine(attempts: int = 3) -> chess.engine.SimpleEngine:
+    # On a busy or freshly started server Stockfish can be slow to answer; give it time.
+    last = None
+    for i in range(attempts):
+        try:
+            e = chess.engine.SimpleEngine.popen_uci(STOCKFISH_PATH, timeout=60)
+            e.configure({"Threads": ENGINE_THREADS, "Hash": 64})
+            return e
+        except Exception as ex:
+            last = ex
+            time.sleep(5 * (i + 1))
+    raise RuntimeError(f"Stockfish başlatılamadı: {type(last).__name__}: {last}")
+
+
+def close_engine(e) -> None:
+    try:
+        e.quit()
+    except Exception:
+        try:
+            e.close()
+        except Exception:
+            pass
 
 
 def win_pct(cp: int) -> float:

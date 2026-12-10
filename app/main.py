@@ -14,7 +14,7 @@ from . import insights
 from .analyzer import CATEGORY_LABELS, PHASE_LABELS
 from .config import ENABLE_SCHEDULER, SYNC_HOUR_UTC
 from .db import Focus, Game, SessionLocal, get_profile, init_db, my_usernames
-from .pipeline import mine, run_sync, run_sync_in_background, status
+from .pipeline import has_pending, mine, run_sync, run_sync_in_background, status
 
 logging.basicConfig(level=logging.INFO)
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -40,8 +40,9 @@ async def lifespan(app):
         # First start, or a username in profile.json is new/changed: fetch right away.
         never_fetched = ((p.chesscom_username and p.chesscom_fetched_from is None)
                          or (p.lichess_username and p.lichess_fetched_from is None))
-        if never_fetched:
-            run_sync_in_background()
+        # Also resume if a previous run stopped with games still waiting for analysis.
+        if never_fetched or has_pending(s, p):
+            run_sync_in_background(delay=20)  # let the server finish starting first
     if ENABLE_SCHEDULER:
         scheduler.add_job(run_sync, "cron", hour=SYNC_HOUR_UTC, minute=0, id="daily",
                           replace_existing=True, max_instances=1, coalesce=True)
