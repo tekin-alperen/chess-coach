@@ -219,7 +219,7 @@ def _comments(d, tempo, rules) -> list[str]:
     need = rules["min_week_games"]
     if w["this_games"] >= need and w["prev_games"] >= need:
         for r in w["rows"]:
-            if r["change"] is None or r["n"] < 4:
+            if r["change"] is None or r["n"] < 8:
                 continue  # too few occurrences to mean anything
             if r["change"] <= -25:
                 out.append(f"{r['label']} bu hafta geçen haftaya göre %{abs(r['change']):.0f} azaldı. Güzel gidiyor.")
