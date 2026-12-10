@@ -49,6 +49,11 @@
   .notice { background:var(--acc2); border-radius:10px; padding:10px 14px; margin-bottom:16px; }
   .err { color:var(--bad); }
   ul.comments { margin:0; padding-left:1.1em; } ul.comments li { margin:.35em 0; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
+  .tabs a { text-decoration:none; color:var(--ink); padding:7px 14px; border:1px solid var(--line); border-radius:999px; background:var(--card); }
+  .tabs a span { color:var(--mute); font-size:.8rem; margin-left:4px; }
+  .tabs a.on { background:var(--acc); border-color:var(--acc); color:#fff; } .tabs a.on span { color:#e7f3ec; }
+  .inaccuracy { color:var(--mute); font-weight:600; }
   .pager { display:flex; gap:8px; align-items:center; margin-top:12px; }
 </style>
 </head>

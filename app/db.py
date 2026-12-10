@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import (Boolean, DateTime, Float, ForeignKey, Integer, String, Text,
+from sqlalchemy import (Boolean, inspect, text, DateTime, Float, ForeignKey, Integer, String, Text,
                         UniqueConstraint, create_engine)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 
@@ -52,6 +52,11 @@ class Game(Base):
     my_moves: Mapped[int | None] = mapped_column(Integer)
     avg_cp_loss: Mapped[float | None] = mapped_column(Float)
     accuracy: Mapped[float | None] = mapped_column(Float)
+    analysis_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    termination: Mapped[str | None] = mapped_column(String(8))     # time | other
+    final_eval: Mapped[int | None] = mapped_column(Integer)        # my view, centipawns
+    clock_end: Mapped[float | None] = mapped_column(Float)         # my clock at my last move
+    clock_after10: Mapped[float | None] = mapped_column(Float)     # my clock after move 10
     mistakes: Mapped[list["Mistake"]] = relationship(
         back_populates="game", cascade="all, delete-orphan", order_by="Mistake.ply")
 
@@ -86,7 +91,33 @@ class Focus(Base):
     note: Mapped[str | None] = mapped_column(String(255))
 
 
+# Columns added after the first release. create_all() does not add columns to tables that
+# already exist, so add them by hand.
+NEW_COLUMNS = {
+    "games": {
+        "analysis_version": "INTEGER NOT NULL DEFAULT 0",
+        "termination": "VARCHAR(8)",
+        "final_eval": "INTEGER",
+        "clock_end": "FLOAT",
+        "clock_after10": "FLOAT",
+    },
+}
+
+
+def _migrate() -> None:
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, cols in NEW_COLUMNS.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            for name, ddl in cols.items():
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+
+
 def init_db() -> None:
+    _migrate()
     Base.metadata.create_all(engine)
     apply_profile_config()
 

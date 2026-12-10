@@ -9,8 +9,12 @@
       son güncelleme {{ p.last_sync | dt }} UTC · her gün {{ sync_hour }}:00 UTC'de otomatik
     </div>
   </div>
-  <form method="post" action="/sync"><button {% if status.running %}disabled{% endif %}>Şimdi güncelle</button></form>
+  <form method="post" action="/sync"><input type="hidden" name="tc" value="{{ d.tempo or '' }}"><button {% if status.running %}disabled{% endif %}>Şimdi güncelle</button></form>
 </div>
+
+{% if pending and analyzed %}
+<div class="notice">Yeni tempo kuralları için {{ pending }} oyun yeniden analiz ediliyor. Bitene kadar bazı sayılar eksik görünebilir.</div>
+{% endif %}
 
 {% if not d.has_data %}
 <div class="card">
@@ -19,14 +23,21 @@
 </div>
 {% else %}
 
+<nav class="tabs">
+  {% for t in d.tabs %}
+  <a href="/?tc={{ t.key }}" class="{% if t.key == d.tempo %}on{% endif %}">{{ t.name }} <span>{{ t.games }}</span></a>
+  {% endfor %}
+</nav>
+<p class="mute" style="margin:0 0 16px">{{ d.rules.intro }}</p>
+
 <div class="grid">
   <div class="card">
-    <h2>En sık hatan (son 30 gün)</h2>
+    <h2>{{ d.tempo_name }}'te en sık hatan (son 30 gün)</h2>
     {% if d.top %}
       <div style="font-size:1.25rem;font-weight:650">{{ d.top.label }}</div>
       <div class="mute">{{ d.top.count }} kez · oyun başına {{ d.top.per_game }}</div>
       <p>{{ d.top.tip }}</p>
-    {% else %}<p class="mute">Son 30 günde büyük hata yok.</p>{% endif %}
+    {% else %}<p class="mute">Son 30 günde bu tempoda sayılan bir hata yok.</p>{% endif %}
   </div>
   <div class="card">
     <h2>Yorumlar</h2>
@@ -37,31 +48,44 @@
 </div>
 
 <div class="card">
-  <h2>Odak konusu</h2>
-  {% if d.focus %}
-    <p><b>{{ d.focus.label }}</b> <span class="mute">· {{ d.focus.started | d }} tarihinden beri{% if d.focus.note %} · {{ d.focus.note }}{% endif %}</span></p>
-    <p>{{ d.focus.verdict }}</p>
-    <p class="mute">Önce: oyun başına {{ d.focus.before }} ({{ d.focus.before_games }} oyun) → Sonra: {{ d.focus.after }} ({{ d.focus.after_games }} oyun)</p>
-    <form method="post" action="/focus/end"><button class="ghost">Odağı bitir</button></form>
-  {% else %}
-    <p class="mute">Bir konuyu çalışmaya başladığında buradan seç. Uygulama o günden önceki ve sonraki oyunları karşılaştırıp işe yarayıp yaramadığını söyler.</p>
-  {% endif %}
-  <form class="row" method="post" action="/focus" style="margin-top:8px">
-    <select name="category">{% for k, v in categories.items() %}<option value="{{ k }}" {% if d.top and d.top.key == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
-    <input name="note" placeholder="Ne yapıyorsun? (ör. günde 20 bulmaca)" style="min-width:240px">
-    <button>{% if d.focus %}Yeni odak başlat{% else %}Çalışmaya başladım{% endif %}</button>
-  </form>
-</div>
-
-<div class="card">
   <h2>Son 30 gün</h2>
   <div class="stats">
     <div class="stat"><div class="num">{{ d.last30.games }}</div><div class="lbl">oyun</div></div>
     <div class="stat"><div class="num">{{ d.last30.win }}/{{ d.last30.draw }}/{{ d.last30.loss }}</div><div class="lbl">galibiyet / beraberlik / mağlubiyet</div></div>
     <div class="stat"><div class="num">{{ d.last30.accuracy if d.last30.accuracy is not none else '-' }}</div><div class="lbl">ortalama isabet</div></div>
-    <div class="stat"><div class="num">{{ d.last30.blunders }}</div><div class="lbl">büyük hata (blunder)</div></div>
-    <div class="stat"><div class="num">{{ ('%' ~ d.time_trouble_pct) if d.time_trouble_pct is not none else '-' }}</div><div class="lbl">hataların zaman baskısında olanı</div></div>
+    <div class="stat"><div class="num">{{ d.last30.per_game }}</div><div class="lbl">oyun başına sayılan hata</div></div>
   </div>
+</div>
+
+{% if d.clock %}
+<div class="card">
+  <h2>Saat yönetimi (son 30 gün)</h2>
+  <div class="stats">
+    <div class="stat"><div class="num">{{ d.clock.lost_on_time }}</div><div class="lbl">zamandan kaybedilen oyun{% if d.clock.lost_on_time_pct is not none %} (mağlubiyetlerin %{{ d.clock.lost_on_time_pct }}'i){% endif %}</div></div>
+    <div class="stat"><div class="num">{{ d.clock.lost_on_time_ok }}</div><div class="lbl">bunlardan pozisyonun iyi ya da eşitken</div></div>
+    <div class="stat"><div class="num">{{ d.clock.won_on_time }}</div><div class="lbl">rakibin süresi bitince kazanılan</div></div>
+    <div class="stat"><div class="num">{{ ('%' ~ d.clock.trouble_pct) if d.clock.trouble_pct is not none else '-' }}</div><div class="lbl">hataların zaman baskısında olanı</div></div>
+    <div class="stat"><div class="num">{{ ('%' ~ (d.clock.opening_use | round | int)) if d.clock.opening_use is not none else '-' }}</div><div class="lbl">ilk 10 hamlede harcanan süre</div></div>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Odak konusu</h2>
+  {% if d.focus %}
+    <p><b>{{ d.focus.label }}</b> <span class="mute">· {{ d.focus.started | d }} tarihinden beri{% if d.focus.note %} · {{ d.focus.note }}{% endif %}</span></p>
+    <p>{{ d.focus.verdict }}</p>
+    <p class="mute">{{ d.tempo_name }}: önce oyun başına {{ d.focus.before }} ({{ d.focus.before_games }} oyun) → sonra {{ d.focus.after }} ({{ d.focus.after_games }} oyun)</p>
+    <form method="post" action="/focus/end"><input type="hidden" name="tc" value="{{ d.tempo }}"><button class="ghost">Odağı bitir</button></form>
+  {% else %}
+    <p class="mute">Bir konuyu çalışmaya başladığında buradan seç. Her tempo sekmesinde o tempodaki etkisini ayrı görürsün.</p>
+  {% endif %}
+  <form class="row" method="post" action="/focus" style="margin-top:8px">
+    <input type="hidden" name="tc" value="{{ d.tempo }}">
+    <select name="category">{% for k, v in categories.items() %}<option value="{{ k }}" {% if d.top and d.top.key == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <input name="note" placeholder="Ne yapıyorsun? (ör. günde 20 bulmaca)" style="min-width:240px">
+    <button>{% if d.focus %}Yeni odak başlat{% else %}Çalışmaya başladım{% endif %}</button>
+  </form>
 </div>
 
 <div class="grid">
@@ -108,16 +132,6 @@
 
 <div class="grid">
   <div class="card">
-    <h2>Tempoya göre</h2>
-    <table>
-      <tr><th>Tempo</th><th class="n">Oyun</th><th class="n">Puan</th><th class="n">İsabet</th><th class="n">Blunder/oyun</th></tr>
-      {% for t in d.time_classes %}
-      <tr><td><a href="/games?tc={{ t.name }}">{{ t.name | tc }}</a></td><td class="n">{{ t.games }}</td><td class="n">%{{ t.score }}</td>
-          <td class="n">{{ t.accuracy if t.accuracy is not none else '-' }}</td><td class="n">{{ t.blunders_per_game }}</td></tr>
-      {% endfor %}
-    </table>
-  </div>
-  <div class="card">
     <h2>Hatalar oyunun neresinde (son 30 gün)</h2>
     <table>
       {% for ph in d.phases %}
@@ -125,31 +139,30 @@
       {% endfor %}
     </table>
   </div>
+  <div class="card">
+    <h2>En zorlandığın açılışlar</h2>
+    {% if d.openings %}
+    <table>
+      <tr><th>Renk</th><th>Açılış</th><th class="n">Oyun</th><th class="n">Puan</th></tr>
+      {% for o in d.openings %}
+      <tr><td>{{ o.color }}</td><td>{{ o.name }}</td><td class="n">{{ o.games }}</td><td class="n">%{{ o.score }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="mute">Bu tempoda en az 3 kez oynanmış açılış yok.</p>{% endif %}
+  </div>
 </div>
 
 <div class="card">
-  <h2>En zorlandığın açılışlar</h2>
-  {% if d.openings %}
-  <table>
-    <tr><th>Renk</th><th>Açılış</th><th class="n">Oyun</th><th class="n">Puan</th><th class="n">Açılış hatası</th></tr>
-    {% for o in d.openings %}
-    <tr><td>{{ o.color }}</td><td>{{ o.name }}</td><td class="n">{{ o.games }}</td><td class="n">%{{ o.score }}</td><td class="n">{{ o.opening_mistakes }}</td></tr>
-    {% endfor %}
-  </table>
-  {% else %}<p class="mute">En az 3 kez oynanmış açılış yok.</p>{% endif %}
-</div>
-
-<div class="card">
-  <h2>Son büyük hatalar</h2>
+  <h2>Son hatalar</h2>
   <table>
     <tr><th>Tarih</th><th>Hamle</th><th>Oynadın</th><th>Daha iyisi</th><th>Tür</th><th></th></tr>
     {% for m in d.recent %}
     <tr>
-      <td>{{ m.game.played_at | d }} <span class="mute">{{ m.game.time_class | tc }}</span></td>
+      <td>{{ m.game.played_at | d }}</td>
       <td>{{ m.move_number }}{% if m.game.color == 'black' %}...{% else %}.{% endif %}</td>
       <td class="{{ m.severity }}">{{ m.played }}</td>
       <td>{{ m.best or '-' }}</td>
-      <td>{{ d.labels[m.category] }}{% if m.time_trouble %} <span class="tag">zaman</span>{% endif %}</td>
+      <td>{{ d.labels[m.category] }}</td>
       <td><a href="{{ m.fen_before | fenlink(m.game.color) }}" target="_blank">pozisyon</a> · <a href="/games/{{ m.game.id }}">oyun</a></td>
     </tr>
     {% endfor %}

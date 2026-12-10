@@ -7,6 +7,11 @@ import chess.engine
 
 from .config import ANALYSIS_DEPTH, ENGINE_THREADS, STOCKFISH_PATH
 from .fetchers import initial_seconds, parse_pgn
+from .tempo import group_of, in_time_trouble
+
+# Bump when analysis output changes; older games get re-analyzed in the background.
+ANALYSIS_VERSION = 2
+STORE_MIN_DROP = 10  # store inaccuracies too; each time control decides what it counts
 
 VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9,
           chess.KING: 100}
@@ -117,13 +122,23 @@ def _classify(board: chess.Board, move: chess.Move, best: chess.Move | None,
     return {"opening": "opening_error", "endgame": "endgame_error"}.get(phase, "middlegame_plan")
 
 
+def termination_of(game, result: str) -> str:
+    """'time' when the game ended on the clock, otherwise 'other'."""
+    t = (game.headers.get("Termination") or "").lower()
+    if "on time" in t or "time forfeit" in t:
+        return "time"
+    return "other"
+
+
 def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
-                time_control: str | None = None, depth: int = ANALYSIS_DEPTH) -> dict:
+                time_control: str | None = None, depth: int = ANALYSIS_DEPTH,
+                time_class: str | None = None) -> dict:
     game = parse_pgn(pgn)
     if game is None:
         raise ValueError("PGN okunamadı")
     me = chess.WHITE if color == "white" else chess.BLACK
     start = initial_seconds(time_control)
+    group = group_of(time_class)
     limit = chess.engine.Limit(depth=depth)
 
     board = game.board()
@@ -158,14 +173,14 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
             drop = max(0.0, win_pct(b_cl) - win_pct(a_cl))
             accs.append(max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * drop) - 3.1669)))
 
-            if drop >= 20:
+            if drop >= STORE_MIN_DROP:
                 best = infos[i]["pv"][0] if infos[i].get("pv") else None
                 reply = (infos[i + 1]["pv"][0]
                          if infos[i + 1] is not None and infos[i + 1].get("pv") else None)
                 phase = _phase(b)
                 cat = _classify(b, mv, best, reply, before, after, me, phase)
                 clock = clocks[i]
-                trouble = clock is not None and (clock < 15 or (start and clock < 0.1 * start))
+                trouble = in_time_trouble(group, clock, start)
                 after_board = b.copy(stack=False)
                 after_board.push(mv)
                 mistakes.append(dict(
@@ -173,7 +188,8 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
                     move_number=b.fullmove_number,
                     phase=phase,
                     category=cat,
-                    severity="blunder" if drop >= 30 else "mistake",
+                    severity=("blunder" if drop >= 30 else "mistake" if drop >= 20
+                              else "inaccuracy"),
                     played=b.san(mv),
                     best=b.san(best) if best and best in b.legal_moves else None,
                     opp_reply=(after_board.san(reply)
@@ -186,7 +202,19 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
                 ))
         b.push(mv)
 
+    # Clock and final-position facts, used for the time-management view.
+    my_idx = [i for i in range(len(moves)) if (i % 2 == 0) == (board.turn == me)]
+    my_clocks = [clocks[i] for i in my_idx if clocks[i] is not None]
+    if infos[-1] is not None:
+        final_eval = _score(infos[-1], me)
+    else:
+        o = final_board.outcome()
+        final_eval = MATE if o and o.winner == me else -MATE if o and o.winner is not None else 0
     return dict(
+        final_eval=max(-CLAMP, min(CLAMP, final_eval)),
+        clock_end=my_clocks[-1] if my_clocks else None,
+        clock_after10=my_clocks[9] if len(my_clocks) >= 10 else None,
+        termination=termination_of(game, ""),
         my_moves=len(losses),
         avg_cp_loss=round(sum(losses) / len(losses), 1) if losses else None,
         accuracy=round(sum(accs) / len(accs), 1) if accs else None,

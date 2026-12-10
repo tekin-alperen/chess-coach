@@ -11,9 +11,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from . import insights
-from .analyzer import CATEGORY_LABELS, PHASE_LABELS
+from .analyzer import ANALYSIS_VERSION, CATEGORY_LABELS, PHASE_LABELS
 from .config import ENABLE_SCHEDULER, SYNC_HOUR_UTC
 from .db import Focus, Game, SessionLocal, get_profile, init_db, my_usernames
+from .tempo import NAMES as TEMPO_NAMES, RULES, group_of
 from .pipeline import has_pending, mine, run_sync, run_sync_in_background, status
 
 logging.basicConfig(level=logging.INFO)
@@ -71,7 +72,7 @@ def sync_status():
 
 
 @app.get("/", response_class=HTMLResponse)
-def dashboard(request: Request):
+def dashboard(request: Request, tc: str | None = None):
     with SessionLocal() as s:
         p = get_profile(s)
         if not my_usernames(p):
@@ -79,37 +80,40 @@ def dashboard(request: Request):
         total = s.scalar(select(func.count()).select_from(Game).where(mine(p)))
         analyzed = s.scalar(select(func.count()).select_from(Game)
                             .where(mine(p), Game.analyzed.is_(True)))
-        data = insights.build(s, p)
+        data = insights.build(s, p, tempo=tc)
+        pending = s.scalar(select(func.count()).select_from(Game).where(
+            mine(p), Game.analysis_version < ANALYSIS_VERSION, Game.analysis_failed.is_(False)))
         return _page(request, "dashboard.html", p=p, d=data, total=total, analyzed=analyzed,
-                     categories=CATEGORY_LABELS, sync_hour=SYNC_HOUR_UTC)
+                     categories=CATEGORY_LABELS, sync_hour=SYNC_HOUR_UTC, pending=pending)
 
 
 @app.post("/sync")
-def sync_now():
+def sync_now(tc: str = Form("")):
     run_sync_in_background()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"/?tc={tc}" if tc else "/", status_code=303)
 
 
 @app.post("/focus")
-def focus_start(category: str = Form(...), note: str = Form("")):
+def focus_start(category: str = Form(...), note: str = Form(""), tc: str = Form("")):
+    back = f"/?tc={tc}" if tc else "/"
     if category not in CATEGORY_LABELS:
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse(back, status_code=303)
     with SessionLocal() as s:
         now = datetime.utcnow()
         for f in s.scalars(select(Focus).where(Focus.ended_at.is_(None))):
             f.ended_at = now
         s.add(Focus(category=category, started_at=now, note=note.strip() or None))
         s.commit()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(back, status_code=303)
 
 
 @app.post("/focus/end")
-def focus_end():
+def focus_end(tc: str = Form("")):
     with SessionLocal() as s:
         for f in s.scalars(select(Focus).where(Focus.ended_at.is_(None))):
             f.ended_at = datetime.utcnow()
         s.commit()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(f"/?tc={tc}" if tc else "/", status_code=303)
 
 
 @app.get("/games", response_class=HTMLResponse)
@@ -137,4 +141,6 @@ def game_detail(request: Request, gid: int):
         g = s.get(Game, gid, options=[selectinload(Game.mistakes)])
         if g is None:
             return RedirectResponse("/games", status_code=303)
-        return _page(request, "game.html", g=g, labels=CATEGORY_LABELS, phases=PHASE_LABELS)
+        grp = group_of(g.time_class)
+        return _page(request, "game.html", g=g, labels=CATEGORY_LABELS, phases=PHASE_LABELS,
+                     tempo_name=TEMPO_NAMES[grp], min_drop=RULES[grp]["min_drop"])

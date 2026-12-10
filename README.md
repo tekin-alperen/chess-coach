@@ -23,8 +23,20 @@ Değiştirmek için bu dosyayı düzenleyip push etmen yeter. Railway'de `CHESSC
 - `ANALYSIS_DEPTH`: Stockfish derinliği, varsayılan 12. Düşürürsen hızlanır, yükseltirsen daha isabetli olur.
 - `ENGINE_THREADS`: Stockfish çekirdek sayısı, varsayılan 1.
 
+## Her tempo kendi kurallarıyla değerlendirilir
+Özet sayfasında Bullet, Blitz, Rapid ve Günlük ayrı sekmelerdir. Kurallar `app/tempo.py` içinde:
+
+| Tempo | Hata sayılan düşüş | Zaman baskısı |
+|---|---|---|
+| Bullet | kazanma şansında %30+ (sadece büyük hatalar) | 10 sn ya da sürenin %15'i altı |
+| Blitz | %20+ | 20 sn ya da sürenin %10'u altı |
+| Rapid | %10+ (küçük yanlışlıklar da) | 60 sn ya da sürenin %10'u altı |
+| Günlük | %10+ | yok |
+
+Saatli tempolarda ayrıca zamandan kaybedilen oyunlar, bunların kaçında pozisyonun iyi olduğu, rakibin süresi bitince kazanılan oyunlar ve ilk 10 hamlede harcanan süre gösterilir.
+
 ## Hata türleri nasıl belirleniyor
-Bir hamle kazanma şansını %20'den fazla düşürürse hata, %30'dan fazla düşürürse büyük hata (blunder) sayılır. Sonra türüne bakılır:
+Hamle, o tempodaki eşiği aşacak kadar kazanma şansı kaybettiriyorsa türüne bakılır:
 - **Boşta taş bırakma:** Hamlenden sonra rakibin en iyi cevabı korumasız ya da ucuza alınabilen bir taşını alıyor.
 - **Rakibin tehdidini görmeme:** Taş zaten tehdit altındaydı ve görmedin, mat tehdidini kaçırdın ya da şah çekmeyi hesaplamadın.
 - **Kaçırılan taktik:** Senin için bir mat, taş alma ya da şahla kazandıran hamle vardı ve oynamadın.

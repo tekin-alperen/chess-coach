@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, and_, select
 
-from .analyzer import analyze_pgn, close_engine, open_engine
+from .analyzer import ANALYSIS_VERSION, analyze_pgn, close_engine, open_engine
 from .db import Game, Mistake, SessionLocal, get_profile, init_db
 from .fetchers import fetch_chesscom, fetch_lichess
 
@@ -23,7 +23,13 @@ def err_text(e: BaseException) -> str:
 
 def has_pending(s, p) -> bool:
     return s.scalar(select(func.count()).select_from(Game).where(
-        mine(p), Game.analyzed.is_(False), Game.analysis_failed.is_(False))) > 0
+        mine(p), _needs_analysis())) > 0
+
+
+def _needs_analysis():
+    # New games, and games analyzed by an older version of the analysis.
+    return and_(Game.analysis_failed.is_(False),
+                or_(Game.analyzed.is_(False), Game.analysis_version < ANALYSIS_VERSION))
 
 
 def mine(p):
@@ -85,9 +91,9 @@ def analyze_pending(max_games: int | None = None) -> int:
     done = 0
     with SessionLocal() as s:
         p = get_profile(s)
-        ids = list(s.scalars(select(Game.id).where(mine(p), Game.analyzed.is_(False),
-                                                   Game.analysis_failed.is_(False))
-                             .order_by(Game.played_at.desc())))
+        # Never-analyzed games first, then re-analysis of older ones; newest first.
+        ids = list(s.scalars(select(Game.id).where(mine(p), _needs_analysis())
+                             .order_by(Game.analyzed, Game.played_at.desc())))
     if max_games:
         ids = ids[:max_games]
     if not ids:
@@ -99,7 +105,8 @@ def analyze_pending(max_games: int | None = None) -> int:
             with SessionLocal() as s:
                 g = s.get(Game, gid)
                 try:
-                    r = analyze_pgn(g.pgn, g.color, engine, g.time_control)
+                    r = analyze_pgn(g.pgn, g.color, engine, g.time_control,
+                                    time_class=g.time_class)
                 except Exception as e:
                     log.warning("analysis failed for game %s: %s", gid, err_text(e))
                     g.analysis_failed = True
@@ -112,6 +119,9 @@ def analyze_pending(max_games: int | None = None) -> int:
                 for m in r["mistakes"]:
                     g.mistakes.append(Mistake(**m))
                 g.my_moves, g.avg_cp_loss, g.accuracy = r["my_moves"], r["avg_cp_loss"], r["accuracy"]
+                g.termination, g.final_eval = r["termination"], r["final_eval"]
+                g.clock_end, g.clock_after10 = r["clock_end"], r["clock_after10"]
+                g.analysis_version = ANALYSIS_VERSION
                 g.analyzed = True
                 s.commit()
                 done += 1

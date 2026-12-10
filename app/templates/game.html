@@ -22,7 +22,7 @@
   <table>
     <tr><th>Hamle</th><th>Oynadın</th><th>Daha iyisi</th><th>Rakibin cevabı</th><th>Tür</th><th>Evre</th><th class="n">Kayıp</th><th></th></tr>
     {% for m in g.mistakes %}
-    <tr>
+    <tr{% if m.win_drop < min_drop %} style="opacity:.55"{% endif %}>
       <td>{{ m.move_number }}{% if g.color == 'black' %}...{% else %}.{% endif %}</td>
       <td class="{{ m.severity }}">{{ m.played }}</td>
       <td>{{ m.best or '-' }}</td>
@@ -34,7 +34,7 @@
     </tr>
     {% endfor %}
   </table>
-  <p class="mute">Kayıp: o hamleyle kazanma şansının kaç puan düştüğü. %20 üstü hata, %30 üstü büyük hata sayılır.</p>
+  <p class="mute">Kayıp: o hamleyle kazanma şansının kaç puan düştüğü. %10 üstü yanlışlık, %20 üstü hata, %30 üstü büyük hata. {{ tempo_name }} oyunlarında %{{ min_drop }} ve üstü özet sayfasında sayılıyor; altındakiler gri görünür.</p>
   {% else %}<p>Bu oyunda büyük hata yok.</p>{% endif %}
 </div>
 {% elif g.analysis_failed %}
