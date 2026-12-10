@@ -6,7 +6,7 @@ A personal chess coach that downloads your Chess.com and Lichess games every day
 
 Most analysis tools stop at a single game. This one looks across many games and answers a different question: **what kind of mistake do I keep making, and is the thing I am practicing actually helping?**
 
-**Live demo:** https://chess-coach-production-6768fc09.up.railway.app/ (running daily on my own Chess.com and Lichess games)
+**Live demo:** https://chess-coach-production-6768fc09.up.railway.app/ (read-only, running daily on my own Chess.com and Lichess games)
 
 > The interface text is currently in Turkish.
 
@@ -92,6 +92,7 @@ Whose games to analyze is read from `profile.json`; environment variables overri
 | `ANALYSIS_DEPTH` | 12 | Search depth; lower is faster, higher is more accurate |
 | `ENGINE_THREADS` | 1 | CPU threads for Stockfish |
 | `SYNC_HOUR_UTC` | 9 | Hour of the daily sync |
+| `READ_ONLY` | 0 | Set to `1` for a public demo: visitors can view everything but cannot start a sync or change the focus topic |
 
 You can also start a sync at any time from the dashboard.
 
