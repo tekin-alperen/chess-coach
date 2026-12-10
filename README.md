@@ -8,8 +8,6 @@ Most analysis tools stop at a single game. This one looks across many games and 
 
 **Live demo:** https://chess-coach-production-6768fc09.up.railway.app/ (read-only, running daily on my own Chess.com and Lichess games)
 
-> The interface text is currently in Turkish.
-
 ## What it does
 
 - **Daily sync** of new games from Chess.com and, optionally, Lichess (public APIs, no login).
@@ -44,6 +42,7 @@ The rules live in [`app/tempo.py`](app/tempo.py). A mistake is then given a type
 - **Different standards per time control.** Counting a small inaccuracy in a bullet game as a mistake drowns the real problems in noise, so each time control has its own threshold, tips and clock rules.
 - **No conclusions from small samples.** Week-to-week comments only appear when both weeks have enough games and the mistake type occurred at least eight times across the two weeks. A focus verdict waits for at least five games.
 - **One engine call per position.** Each position is analyzed once and reused as both "after my move" and "before the opponent's move", roughly halving engine time.
+- **Text in one place.** All interface wording lives in [`app/text.json`](app/text.json); code and templates refer to it by key, and a test checks that every key exists.
 - **Re-analysis on rule changes.** Each game stores the analysis version. When the rules change, older games are re-analyzed in the background instead of mixing old and new labels.
 
 ## Tests
