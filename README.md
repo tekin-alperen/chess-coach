@@ -6,6 +6,8 @@ A personal chess coach that downloads your Chess.com and Lichess games every day
 
 Most analysis tools stop at a single game. This one looks across many games and answers a different question: **what kind of mistake do I keep making, and is the thing I am practicing actually helping?**
 
+**Live demo:** https://chess-coach-production-6768fc09.up.railway.app/ (running daily on my own Chess.com and Lichess games)
+
 > The interface text is currently in Turkish.
 
 ## What it does
