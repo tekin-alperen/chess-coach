@@ -4,13 +4,13 @@ from datetime import datetime
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI, Form, Request
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from . import insights
+from . import config, insights
 from .analyzer import ANALYSIS_VERSION, CATEGORY_LABELS, PHASE_LABELS
 from .config import ENABLE_SCHEDULER, SYNC_HOUR_UTC
 from .db import Focus, Game, SessionLocal, get_profile, init_db, my_usernames
@@ -57,7 +57,14 @@ app = FastAPI(lifespan=lifespan)
 
 
 def _page(request, name, **ctx):
-    return templates.TemplateResponse(request, name, {"status": status, **ctx})
+    return templates.TemplateResponse(
+        request, name, {"status": status, "read_only": config.READ_ONLY, **ctx})
+
+
+def writable() -> None:
+    """Blocks actions that change data when the app runs as a read-only demo."""
+    if config.READ_ONLY:
+        raise HTTPException(status_code=403, detail="This demo is read-only.")
 
 
 @app.get("/health")
@@ -87,13 +94,13 @@ def dashboard(request: Request, tc: str | None = None):
                      categories=CATEGORY_LABELS, sync_hour=SYNC_HOUR_UTC, pending=pending)
 
 
-@app.post("/sync")
+@app.post("/sync", dependencies=[Depends(writable)])
 def sync_now(tc: str = Form("")):
     run_sync_in_background()
     return RedirectResponse(f"/?tc={tc}" if tc else "/", status_code=303)
 
 
-@app.post("/focus")
+@app.post("/focus", dependencies=[Depends(writable)])
 def focus_start(category: str = Form(...), note: str = Form(""), tc: str = Form("")):
     back = f"/?tc={tc}" if tc else "/"
     if category not in CATEGORY_LABELS:
@@ -107,7 +114,7 @@ def focus_start(category: str = Form(...), note: str = Form(""), tc: str = Form(
     return RedirectResponse(back, status_code=303)
 
 
-@app.post("/focus/end")
+@app.post("/focus/end", dependencies=[Depends(writable)])
 def focus_end(tc: str = Form("")):
     with SessionLocal() as s:
         for f in s.scalars(select(Focus).where(Focus.ended_at.is_(None))):

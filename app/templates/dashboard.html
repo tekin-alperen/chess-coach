@@ -9,7 +9,11 @@
       son güncelleme {{ p.last_sync | dt }} UTC · her gün {{ sync_hour }}:00 UTC'de otomatik
     </div>
   </div>
+  {% if read_only %}
+  <span class="mute">Salt okunur demo</span>
+  {% else %}
   <form method="post" action="/sync"><input type="hidden" name="tc" value="{{ d.tempo or '' }}"><button {% if status.running %}disabled{% endif %}>Şimdi güncelle</button></form>
+  {% endif %}
 </div>
 
 {% if pending and analyzed %}
@@ -76,16 +80,22 @@
     <p><b>{{ d.focus.label }}</b> <span class="mute">· {{ d.focus.started | d }} tarihinden beri{% if d.focus.note %} · {{ d.focus.note }}{% endif %}</span></p>
     <p>{{ d.focus.verdict }}</p>
     <p class="mute">{{ d.tempo_name }}: önce oyun başına {{ d.focus.before }} ({{ d.focus.before_games }} oyun) → sonra {{ d.focus.after }} ({{ d.focus.after_games }} oyun)</p>
+    {% if not read_only %}
     <form method="post" action="/focus/end"><input type="hidden" name="tc" value="{{ d.tempo }}"><button class="ghost">Odağı bitir</button></form>
+    {% endif %}
+  {% elif read_only %}
+    <p class="mute">Şu anda seçili bir odak konusu yok.</p>
   {% else %}
     <p class="mute">Bir konuyu çalışmaya başladığında buradan seç. Her tempo sekmesinde o tempodaki etkisini ayrı görürsün.</p>
   {% endif %}
+  {% if not read_only %}
   <form class="row" method="post" action="/focus" style="margin-top:8px">
     <input type="hidden" name="tc" value="{{ d.tempo }}">
     <select name="category">{% for k, v in categories.items() %}<option value="{{ k }}" {% if d.top and d.top.key == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
     <input name="note" placeholder="Ne yapıyorsun? (ör. günde 20 bulmaca)" style="min-width:240px">
     <button>{% if d.focus %}Yeni odak başlat{% else %}Çalışmaya başladım{% endif %}</button>
   </form>
+  {% endif %}
 </div>
 
 <div class="grid">
