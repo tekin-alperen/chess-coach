@@ -57,7 +57,7 @@ def fetch_chesscom(username: str, since: datetime) -> list[dict]:
     with _client() as c:
         r = _get(c, f"https://api.chess.com/pub/player/{u}/games/archives")
         if r.status_code == 404:
-            raise ValueError(f"Chess.com kullanıcısı bulunamadı: {username}")
+            raise ValueError(f"Chess.com user not found: {username}")
         r.raise_for_status()
         for month_url in r.json().get("archives", []):
             parts = month_url.rstrip("/").split("/")
@@ -109,7 +109,7 @@ def fetch_lichess(username: str, since: datetime) -> list[dict]:
         with c.stream("GET", f"https://lichess.org/api/games/user/{u}", params=params,
                       headers={"Accept": "application/x-ndjson"}) as r:
             if r.status_code == 404:
-                raise ValueError(f"Lichess kullanıcısı bulunamadı: {username}")
+                raise ValueError(f"Lichess user not found: {username}")
             r.raise_for_status()
             for line in r.iter_lines():
                 if not line.strip():

@@ -10,10 +10,15 @@ from sqlalchemy import func, or_, and_, select
 from .analyzer import ANALYSIS_VERSION, analyze_pgn, close_engine, open_engine
 from .db import Game, Mistake, SessionLocal, get_profile, init_db
 from .fetchers import fetch_chesscom, fetch_lichess
+from .text import t
 
 log = logging.getLogger("pipeline")
 _lock = threading.Lock()
 status = {"running": False, "message": "", "started": None, "finished": None, "errors": []}
+
+
+def _msg(key: str, **args) -> str:
+    return t(f"status.{key}", **args)
 
 
 def err_text(e: BaseException) -> str:
@@ -65,7 +70,8 @@ def fetch_new() -> int:
         if p.lichess_username:
             jobs.append(("lichess", p.lichess_username, fetch_lichess))
         for source, user, fn in jobs:
-            status["message"] = f"{source}: oyunlar indiriliyor"
+            status["message"] = _msg("downloading",
+                                     source="Chess.com" if source == "chesscom" else "Lichess")
             attr = f"{source}_fetched_from"
             fetched_from = getattr(p, attr)
             since = _since(s, source, user, cutoff, fetched_from)
@@ -101,7 +107,7 @@ def analyze_pending(max_games: int | None = None) -> int:
     engine = open_engine()
     try:
         for n, gid in enumerate(ids, 1):
-            status["message"] = f"Analiz: {n}/{len(ids)} oyun"
+            status["message"] = _msg("analyzing", n=n, total=len(ids))
             with SessionLocal() as s:
                 g = s.get(Game, gid)
                 try:
@@ -133,18 +139,19 @@ def analyze_pending(max_games: int | None = None) -> int:
 def run_sync() -> None:
     if not _lock.acquire(blocking=False):
         return
-    status.update(running=True, started=datetime.utcnow(), errors=[], message="Başlıyor")
+    status.update(running=True, started=datetime.utcnow(), errors=[],
+                  message=_msg("starting"))
     try:
         added = fetch_new()
         analyzed = analyze_pending()
         with SessionLocal() as s:
             get_profile(s).last_sync = datetime.utcnow()
             s.commit()
-        status["message"] = f"Bitti: {added} yeni oyun, {analyzed} oyun analiz edildi"
+        status["message"] = _msg("done", added=added, analyzed=analyzed)
     except Exception as e:
         log.exception("sync failed")
         status["errors"].append(err_text(e))
-        status["message"] = "Hata ile bitti"
+        status["message"] = _msg("failed")
     finally:
         status.update(running=False, finished=datetime.utcnow())
         _lock.release()

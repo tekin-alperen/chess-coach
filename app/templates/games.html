@@ -1,34 +1,34 @@
 {% extends "base.html" %}
-{% block title %}Oyunlar · Chess Coach{% endblock %}
+{% block title %}{{ t('games.title') }} · Chess Coach{% endblock %}
 {% block body %}
-<h1>Oyunlar</h1>
+<h1>{{ t('games.title') }}</h1>
 <form class="row" method="get" action="/games" style="margin-bottom:12px">
-  <select name="tc"><option value="">Bütün tempolar</option>{% for t in tcs %}<option value="{{ t }}" {% if t == tc %}selected{% endif %}>{{ t | tc }}</option>{% endfor %}</select>
-  <select name="result"><option value="">Bütün sonuçlar</option>
-    {% for r in ['win','loss','draw'] %}<option value="{{ r }}" {% if r == result %}selected{% endif %}>{{ r | res }}</option>{% endfor %}</select>
-  <button class="ghost">Filtrele</button>
-  <span class="mute">{{ total }} oyun</span>
+  <select name="tc"><option value="">{{ t('games.all_time_controls') }}</option>{% for k in tcs %}<option value="{{ k }}" {% if k == tc %}selected{% endif %}>{{ tc_label(k) }}</option>{% endfor %}</select>
+  <select name="result"><option value="">{{ t('games.all_results') }}</option>
+    {% for r in ['win','loss','draw'] %}<option value="{{ r }}" {% if r == result %}selected{% endif %}>{{ res(r) }}</option>{% endfor %}</select>
+  <button class="ghost">{{ t('games.filter') }}</button>
+  <span class="mute">{{ n_games(total) }}</span>
 </form>
 <div class="card">
 <table>
-  <tr><th>Tarih</th><th>Tempo</th><th>Renk</th><th>Rakip</th><th>Sonuç</th><th>Açılış</th><th class="n">İsabet</th><th class="n">Hata</th></tr>
+  <tr><th>{{ t('col.date') }}</th><th>{{ t('col.time_control') }}</th><th>{{ t('col.color') }}</th><th>{{ t('col.opponent') }}</th><th>{{ t('col.result') }}</th><th>{{ t('col.opening') }}</th><th class="n">{{ t('col.accuracy') }}</th><th class="n">{{ t('col.mistakes') }}</th></tr>
   {% for g in games %}
   <tr>
-    <td><a href="/games/{{ g.id }}">{{ g.played_at | dt }}</a></td>
-    <td>{{ g.time_class | tc }}</td>
-    <td>{{ 'Beyaz' if g.color == 'white' else 'Siyah' }}</td>
+    <td><a href="/games/{{ g.id }}">{{ dt(g.played_at) }}</a></td>
+    <td>{{ tc_label(g.time_class) }}</td>
+    <td>{{ color(g.color) }}</td>
     <td>{{ g.opp_name }} <span class="mute">{{ g.opp_rating or '' }}</span></td>
-    <td>{{ g.result | res }}</td>
+    <td>{{ res(g.result) }}</td>
     <td class="mute">{{ g.opening or '-' }}</td>
-    <td class="n">{% if g.analyzed %}{{ g.accuracy if g.accuracy is not none else '-' }}{% elif g.analysis_failed %}<span class="err">hata</span>{% else %}<span class="mute">bekliyor</span>{% endif %}</td>
+    <td class="n">{% if g.analyzed %}{{ g.accuracy if g.accuracy is not none else '-' }}{% elif g.analysis_failed %}<span class="err">{{ t('games.failed') }}</span>{% else %}<span class="mute">{{ t('games.pending') }}</span>{% endif %}</td>
     <td class="n">{% if g.analyzed %}{{ g.mistakes | length }}{% endif %}</td>
   </tr>
   {% endfor %}
 </table>
 <div class="pager">
-  {% if page > 1 %}<a href="?page={{ page - 1 }}&tc={{ tc }}&result={{ result }}">← Önceki</a>{% endif %}
-  <span class="mute">Sayfa {{ page }}/{{ pages }}</span>
-  {% if page < pages %}<a href="?page={{ page + 1 }}&tc={{ tc }}&result={{ result }}">Sonraki →</a>{% endif %}
+  {% if page > 1 %}<a href="?page={{ page - 1 }}&tc={{ tc }}&result={{ result }}">{{ t('pager.prev') }}</a>{% endif %}
+  <span class="mute">{{ t('pager.page', page=page, pages=pages) }}</span>
+  {% if page < pages %}<a href="?page={{ page + 1 }}&tc={{ tc }}&result={{ result }}">{{ t('pager.next') }}</a>{% endif %}
 </div>
 </div>
 {% endblock %}

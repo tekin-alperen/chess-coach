@@ -1,6 +1,6 @@
 import pytest
 
-from app.tempo import GROUPS, ORDER, RULES, TIPS, group_of, in_time_trouble
+from app.tempo import GROUPS, ORDER, RULES, group_of, in_time_trouble
 
 
 @pytest.mark.parametrize("time_class, group", [
@@ -21,11 +21,8 @@ def test_group_of_falls_back_to_blitz(time_class):
     assert group_of(time_class) == "blitz"
 
 
-def test_every_group_has_rules_and_tips_for_every_category():
-    categories = set(TIPS["blitz"])
-    for group in ORDER:
-        assert group in RULES
-        assert set(TIPS[group]) == categories
+def test_every_group_has_rules():
+    assert set(RULES) == set(ORDER)
     assert set(GROUPS.values()) == set(ORDER)
 
 

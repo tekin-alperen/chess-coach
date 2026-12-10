@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from app.analyzer import CATEGORY_LABELS
 from app.insights import _comments, _pct_change, default_tempo, tempo_tabs
 from app.tempo import RULES
 
@@ -35,7 +34,7 @@ def summary(this_games, prev_games, rows, clock=None, weeks=()):
 
 
 def row(change, n):
-    return dict(label=CATEGORY_LABELS["hanging_piece"], change=change, n=n)
+    return dict(label="Hanging a piece", change=change, n=n)
 
 
 def test_weekly_change_needs_enough_games_and_occurrences():
@@ -43,13 +42,14 @@ def test_weekly_change_needs_enough_games_and_occurrences():
     need = rules["min_week_games"]
 
     big_drop = _comments(summary(need, need, [row(-50, 10)]), "blitz", rules)
-    assert len(big_drop) == 1 and "azaldı" in big_drop[0]
+    assert big_drop == ["Hanging a piece is down 50% this week compared with last week. "
+                        "Good progress."]
 
     too_few_mistakes = _comments(summary(need, need, [row(-50, 4)]), "blitz", rules)
     assert too_few_mistakes == []
 
     too_few_games = _comments(summary(need - 1, need, [row(-50, 10)]), "blitz", rules)
-    assert len(too_few_games) == 1 and "en az" in too_few_games[0]
+    assert len(too_few_games) == 1 and f"at least {need} games" in too_few_games[0]
 
 
 def test_losing_on_time_from_good_positions_is_reported():
@@ -58,7 +58,9 @@ def test_losing_on_time_from_good_positions_is_reported():
     clock = dict(losses=8, lost_on_time=4, lost_on_time_pct=50, lost_on_time_ok=3,
                  won_on_time=0, trouble_pct=None, opening_use=None)
     out = _comments(summary(need, need, [], clock=clock), "blitz", rules)
-    assert any("%50" in c and "saatte kaybediyorsun" in c for c in out)
+    assert ("50% of your Blitz losses in the last 30 days were on time. In 3 of them your "
+            "position was equal or better, so you are losing on the clock, not on the board."
+            in out)
 
 
 def test_accuracy_trend_over_six_weeks():
@@ -66,4 +68,5 @@ def test_accuracy_trend_over_six_weeks():
     need = rules["min_week_games"]
     weeks = [dict(accuracy=a, games=need) for a in (70, 70, 70, 75, 75, 75)]
     out = _comments(summary(need, need, [], weeks=weeks), "rapid", rules)
-    assert any("70.0'den 75.0'e çıktı" in c for c in out)
+    assert "Your Rapid accuracy rose from 70.0 to 75.0 over the last 3 weeks." in out
+

@@ -1,45 +1,45 @@
 {% extends "base.html" %}
-{% block title %}Oyun · Chess Coach{% endblock %}
+{% block title %}{{ t('game.page_title') }} · Chess Coach{% endblock %}
 {% block body %}
-<h1>{{ 'Beyaz' if g.color == 'white' else 'Siyah' }} ile {{ g.opp_name }} <span class="mute">({{ g.opp_rating or '?' }})</span> karşısında: {{ g.result | res }}</h1>
+<h1>{{ t('game.heading_start', color=color(g.color), opponent=g.opp_name) }} <span class="mute">({{ g.opp_rating or '?' }})</span>{{ t('game.heading_end', result=res(g.result)) }}</h1>
 <p class="mute">
-  {{ g.played_at | dt }} UTC · {{ g.time_class | tc }}{% if g.time_control %} ({{ g.time_control }}){% endif %} ·
-  {{ g.opening or 'Açılış bilinmiyor' }} ·
-  {% if g.url %}<a href="{{ g.url }}" target="_blank">oyunu {{ 'Chess.com' if g.source == 'chesscom' else 'Lichess' }}'te aç</a>{% endif %}
+  {{ dt(g.played_at) }} UTC · {{ tc_label(g.time_class) }}{% if g.time_control %} ({{ g.time_control }}){% endif %} ·
+  {{ g.opening or t('game.opening_unknown') }} ·
+  {% if g.url %}<a href="{{ g.url }}" target="_blank">{{ t('game.open_on', site='Chess.com' if g.source == 'chesscom' else 'Lichess') }}</a>{% endif %}
 </p>
 {% if g.analyzed %}
 <div class="card">
   <div class="stats">
-    <div class="stat"><div class="num">{{ g.accuracy if g.accuracy is not none else '-' }}</div><div class="lbl">isabet</div></div>
-    <div class="stat"><div class="num">{{ g.avg_cp_loss if g.avg_cp_loss is not none else '-' }}</div><div class="lbl">ortalama santipiyon kaybı</div></div>
-    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'blunder') | list | length }}</div><div class="lbl">büyük hata</div></div>
-    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'mistake') | list | length }}</div><div class="lbl">hata</div></div>
+    <div class="stat"><div class="num">{{ g.accuracy if g.accuracy is not none else '-' }}</div><div class="lbl">{{ t('game.accuracy') }}</div></div>
+    <div class="stat"><div class="num">{{ g.avg_cp_loss if g.avg_cp_loss is not none else '-' }}</div><div class="lbl">{{ t('game.avg_cp_loss') }}</div></div>
+    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'blunder') | list | length }}</div><div class="lbl">{{ t('game.blunders') }}</div></div>
+    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'mistake') | list | length }}</div><div class="lbl">{{ t('game.mistakes') }}</div></div>
   </div>
 </div>
 <div class="card">
-  <h2>Hataların</h2>
+  <h2>{{ t('game.mistakes_title') }}</h2>
   {% if g.mistakes %}
   <table>
-    <tr><th>Hamle</th><th>Oynadın</th><th>Daha iyisi</th><th>Rakibin cevabı</th><th>Tür</th><th>Evre</th><th class="n">Kayıp</th><th></th></tr>
+    <tr><th>{{ t('col.move') }}</th><th>{{ t('col.played') }}</th><th>{{ t('col.better') }}</th><th>{{ t('col.opp_reply') }}</th><th>{{ t('col.type') }}</th><th>{{ t('col.phase') }}</th><th class="n">{{ t('col.loss') }}</th><th></th></tr>
     {% for m in g.mistakes %}
     <tr{% if m.win_drop < min_drop %} style="opacity:.55"{% endif %}>
       <td>{{ m.move_number }}{% if g.color == 'black' %}...{% else %}.{% endif %}</td>
       <td class="{{ m.severity }}">{{ m.played }}</td>
       <td>{{ m.best or '-' }}</td>
       <td>{{ m.opp_reply or '-' }}</td>
-      <td>{{ labels[m.category] }}{% if m.time_trouble %} <span class="tag">zaman{% if m.clock_left is not none %} {{ m.clock_left | round | int }} sn{% endif %}</span>{% endif %}</td>
+      <td>{{ labels[m.category] }}{% if m.time_trouble %} <span class="tag">{{ t('game.time_tag') }}{% if m.clock_left is not none %} {{ t('game.seconds', s=m.clock_left | round | int) }}{% endif %}</span>{% endif %}</td>
       <td>{{ phases[m.phase] }}</td>
-      <td class="n">%{{ m.win_drop }}</td>
-      <td><a href="{{ m.fen_before | fenlink(g.color) }}" target="_blank">pozisyon</a></td>
+      <td class="n">{{ pct(m.win_drop) }}</td>
+      <td><a href="{{ m.fen_before | fenlink(g.color) }}" target="_blank">{{ t('link.position') }}</a></td>
     </tr>
     {% endfor %}
   </table>
-  <p class="mute">Kayıp: o hamleyle kazanma şansının kaç puan düştüğü. %10 üstü yanlışlık, %20 üstü hata, %30 üstü büyük hata. {{ tempo_name }} oyunlarında %{{ min_drop }} ve üstü özet sayfasında sayılıyor; altındakiler gri görünür.</p>
-  {% else %}<p>Bu oyunda büyük hata yok.</p>{% endif %}
+  <p class="mute">{{ t('game.loss_help', tempo=tempo_name, min_drop=min_drop) }}</p>
+  {% else %}<p>{{ t('game.no_mistakes') }}</p>{% endif %}
 </div>
 {% elif g.analysis_failed %}
-<p class="err">Bu oyun analiz edilemedi.</p>
+<p class="err">{{ t('game.failed') }}</p>
 {% else %}
-<p class="mute">Bu oyun henüz analiz edilmedi.</p>
+<p class="mute">{{ t('game.pending') }}</p>
 {% endif %}
 {% endblock %}

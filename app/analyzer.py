@@ -18,16 +18,10 @@ VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.
 MATE = 10000
 CLAMP = 1000
 
-CATEGORY_LABELS = {
-    "hanging_piece": "Boşta taş bırakma",
-    "missed_threat": "Rakibin tehdidini görmeme",
-    "missed_tactic": "Kaçırılan taktik",
-    "opening_error": "Açılış hatası",
-    "middlegame_plan": "Orta oyunda plansızlık",
-    "endgame_error": "Oyun sonu hatası",
-}
-
-PHASE_LABELS = {"opening": "Açılış", "middlegame": "Orta oyun", "endgame": "Oyun sonu"}
+# Mistake types and game phases; their display names are in app/locales/*.json.
+CATEGORIES = ("hanging_piece", "missed_threat", "missed_tactic", "opening_error",
+              "middlegame_plan", "endgame_error")
+PHASES = ("opening", "middlegame", "endgame")
 
 
 def open_engine(attempts: int = 3) -> chess.engine.SimpleEngine:
@@ -41,7 +35,7 @@ def open_engine(attempts: int = 3) -> chess.engine.SimpleEngine:
         except Exception as ex:
             last = ex
             time.sleep(5 * (i + 1))
-    raise RuntimeError(f"Stockfish başlatılamadı: {type(last).__name__}: {last}")
+    raise RuntimeError(f"Could not start Stockfish: {type(last).__name__}: {last}")
 
 
 def close_engine(e) -> None:
@@ -135,7 +129,7 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
                 time_class: str | None = None) -> dict:
     game = parse_pgn(pgn)
     if game is None:
-        raise ValueError("PGN okunamadı")
+        raise ValueError("Could not read the PGN")
     me = chess.WHITE if color == "white" else chess.BLACK
     start = initial_seconds(time_control)
     group = group_of(time_class)
