@@ -11,10 +11,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from . import config, insights
-from .analyzer import ANALYSIS_VERSION, CATEGORY_LABELS, PHASE_LABELS
+from .analyzer import ANALYSIS_VERSION, CATEGORIES, PHASES
 from .config import ENABLE_SCHEDULER, SYNC_HOUR_UTC
 from .db import Focus, Game, SessionLocal, get_profile, init_db, my_usernames
-from .tempo import NAMES as TEMPO_NAMES, RULES, group_of
+from .tempo import RULES, group_of
+from .text import labels, t
 from .pipeline import has_pending, mine, run_sync, run_sync_in_background, status
 
 logging.basicConfig(level=logging.INFO)
@@ -22,13 +23,6 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 templates.env.filters["fenlink"] = (
     lambda fen, color="white": "https://lichess.org/analysis/standard/"
     + fen.replace(" ", "_") + f"?color={color}")
-templates.env.filters["dt"] = lambda d: d.strftime("%d.%m.%Y %H:%M") if d else "-"
-templates.env.filters["d"] = lambda d: d.strftime("%d.%m.%Y") if d else "-"
-TC_LABELS = {"bullet": "Bullet", "blitz": "Blitz", "rapid": "Rapid", "classical": "Klasik",
-             "daily": "Günlük", "correspondence": "Yazışmalı", "ultraBullet": "UltraBullet"}
-templates.env.filters["tc"] = lambda k: TC_LABELS.get(k, k)
-RESULT_LABELS = {"win": "Kazandı", "loss": "Kaybetti", "draw": "Berabere"}
-templates.env.filters["res"] = lambda k: RESULT_LABELS.get(k, k)
 
 scheduler = BackgroundScheduler(timezone="UTC")
 
@@ -56,9 +50,27 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 
+def _helpers() -> dict:
+    """Text and formatting functions for the templates."""
+    def label(prefix: str, key: str | None) -> str:
+        text = t(f"{prefix}.{key}")
+        return key if text == f"{prefix}.{key}" else text  # unknown value: show it as is
+
+    return dict(
+        t=t,
+        dt=lambda d: d.strftime(t("format.datetime")) if d else "-",
+        date=lambda d: d.strftime(t("format.date")) if d else "-",
+        pct=lambda v: t("percent", value=v),
+        n_games=lambda n: t("n_games_one" if n == 1 else "n_games", n=n),
+        tc_label=lambda k: label("time_class", k),
+        res=lambda k: label("result", k),
+        color=lambda c: label("color", c),
+    )
+
+
 def _page(request, name, **ctx):
     return templates.TemplateResponse(
-        request, name, {"status": status, "read_only": config.READ_ONLY, **ctx})
+        request, name, {"status": status, "read_only": config.READ_ONLY, **_helpers(), **ctx})
 
 
 def writable() -> None:
@@ -83,7 +95,7 @@ def dashboard(request: Request, tc: str | None = None):
     with SessionLocal() as s:
         p = get_profile(s)
         if not my_usernames(p):
-            return HTMLResponse("profile.json içinde kullanıcı adı yok.", status_code=500)
+            return HTMLResponse(t("error.no_username"), status_code=500)
         total = s.scalar(select(func.count()).select_from(Game).where(mine(p)))
         analyzed = s.scalar(select(func.count()).select_from(Game)
                             .where(mine(p), Game.analyzed.is_(True)))
@@ -91,7 +103,8 @@ def dashboard(request: Request, tc: str | None = None):
         pending = s.scalar(select(func.count()).select_from(Game).where(
             mine(p), Game.analysis_version < ANALYSIS_VERSION, Game.analysis_failed.is_(False)))
         return _page(request, "dashboard.html", p=p, d=data, total=total, analyzed=analyzed,
-                     categories=CATEGORY_LABELS, sync_hour=SYNC_HOUR_UTC, pending=pending)
+                     categories=labels("category", CATEGORIES), sync_hour=SYNC_HOUR_UTC,
+                     pending=pending)
 
 
 @app.post("/sync", dependencies=[Depends(writable)])
@@ -103,7 +116,7 @@ def sync_now(tc: str = Form("")):
 @app.post("/focus", dependencies=[Depends(writable)])
 def focus_start(category: str = Form(...), note: str = Form(""), tc: str = Form("")):
     back = f"/?tc={tc}" if tc else "/"
-    if category not in CATEGORY_LABELS:
+    if category not in CATEGORIES:
         return RedirectResponse(back, status_code=303)
     with SessionLocal() as s:
         now = datetime.utcnow()
@@ -149,5 +162,6 @@ def game_detail(request: Request, gid: int):
         if g is None:
             return RedirectResponse("/games", status_code=303)
         grp = group_of(g.time_class)
-        return _page(request, "game.html", g=g, labels=CATEGORY_LABELS, phases=PHASE_LABELS,
-                     tempo_name=TEMPO_NAMES[grp], min_drop=RULES[grp]["min_drop"])
+        return _page(request, "game.html", g=g, labels=labels("category", CATEGORIES),
+                     phases=labels("phase", PHASES), tempo_name=t(f"tempo.{grp}"),
+                     min_drop=RULES[grp]["min_drop"])

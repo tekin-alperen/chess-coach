@@ -6,11 +6,12 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from .analyzer import CATEGORY_LABELS, PHASE_LABELS
+from .analyzer import CATEGORIES, PHASES
 from .db import Focus, Game
 from .fetchers import initial_seconds
+from .text import labels, t
 from .pipeline import mine
-from .tempo import NAMES, ORDER, RULES, TIPS, group_of, in_time_trouble
+from .tempo import ORDER, RULES, group_of, in_time_trouble
 
 
 def _rate(n: int, games: int) -> float:
@@ -41,7 +42,7 @@ def tempo_tabs(games: list[Game], now: datetime) -> list[dict]:
         total[k] += 1
         if g.played_at >= now - timedelta(days=30):
             recent[k] += 1
-    return [dict(key=k, name=NAMES[k], games=total[k], recent=recent[k])
+    return [dict(key=k, name=t(f"tempo.{k}"), games=total[k], recent=recent[k])
             for k in ORDER if total[k]]
 
 
@@ -62,14 +63,16 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
     keys = [t["key"] for t in tabs]
     if tempo not in keys:
         tempo = default_tempo(tabs)
-    d = {"labels": CATEGORY_LABELS, "phase_labels": PHASE_LABELS, "tabs": tabs,
+    category_labels = labels("category", CATEGORIES)
+    d = {"labels": category_labels, "phase_labels": labels("phase", PHASES), "tabs": tabs,
          "tempo": tempo, "has_data": bool(tabs)}
     if not tabs:
         return d
 
     rules = RULES[tempo]
-    tips = TIPS[tempo]
-    d["tempo_name"], d["rules"] = NAMES[tempo], rules
+    tempo_name = t(f"tempo.{tempo}")
+    d["tempo_name"], d["rules"] = tempo_name, rules
+    d["intro"] = t(f"tempo_intro.{tempo}")
     games = [g for g in all_games if group_of(g.time_class) == tempo]
 
     def counted(g):
@@ -95,11 +98,11 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
     )
     c30 = cats(last30)
     d["categories"] = sorted(
-        [dict(key=k, label=CATEGORY_LABELS[k], count=c30.get(k, 0),
-              per_game=round(_rate(c30.get(k, 0), len(last30)), 2)) for k in CATEGORY_LABELS],
+        [dict(key=k, label=category_labels[k], count=c30.get(k, 0),
+              per_game=round(_rate(c30.get(k, 0), len(last30)), 2)) for k in CATEGORIES],
         key=lambda x: -x["count"])
     top = d["categories"][0] if d["categories"][0]["count"] else None
-    d["top"] = dict(top, tip=tips[top["key"]]) if top else None
+    d["top"] = dict(top, tip=t(f"tip.{tempo}.{top['key']}")) if top else None
 
     # This week vs last week
     c_this, c_prev = cats(this_w), cats(prev_w)
@@ -109,7 +112,7 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
              prev=round(_rate(c_prev[k], len(prev_w)), 2),
              change=_pct_change(_rate(c_this[k], len(this_w)), _rate(c_prev[k], len(prev_w))),
              n=c_this[k] + c_prev[k])
-        for k, label in CATEGORY_LABELS.items()])
+        for k, label in category_labels.items()])
 
     # Weekly trend
     weeks = []
@@ -117,7 +120,7 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
         end = now - timedelta(days=7 * w)
         start = end - timedelta(days=7)
         wg = _window(games, start, end + timedelta(seconds=1))
-        weeks.append(dict(label=start.strftime("%d.%m"), games=len(wg),
+        weeks.append(dict(label=start.strftime(t("format.week")), games=len(wg),
                           mistakes_per_game=round(_rate(sum(len(counted(g)) for g in wg),
                                                         len(wg)), 2),
                           accuracy=_avg(g.accuracy for g in wg)))
@@ -154,8 +157,8 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
 
     # Phases (last 30 days)
     ph = Counter(m.phase for _, m in m30)
-    d["phases"] = [dict(label=PHASE_LABELS[k], count=ph.get(k, 0),
-                        pct=round(_rate(ph.get(k, 0), len(m30)) * 100)) for k in PHASE_LABELS]
+    d["phases"] = [dict(label=d["phase_labels"][k], count=ph.get(k, 0),
+                        pct=round(_rate(ph.get(k, 0), len(m30)) * 100)) for k in PHASES]
 
     # Openings in this time control, weakest first (at least 3 games)
     op = defaultdict(list)
@@ -167,7 +170,7 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
         if len(gs) < 3:
             continue
         r = Counter(g.result for g in gs)
-        ops.append(dict(color="Beyaz" if color == "white" else "Siyah", name=name, games=len(gs),
+        ops.append(dict(color=t(f"color.{color}"), name=name, games=len(gs),
                         score=round((r["win"] + 0.5 * r["draw"]) / len(gs) * 100),
                         opening_mistakes=sum(1 for g in gs for m in counted(g)
                                              if m.phase == "opening")))
@@ -192,18 +195,16 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
         ch = _pct_change(ra, rb)
         need = max(5, rules["min_week_games"])
         if len(after) < need:
-            verdict = (f"Henüz erken: odaktan sonra {NAMES[tempo]}'te {len(after)} oyun var, "
-                       f"en az {need} oyun lazım.")
+            verdict = t("focus.too_early", tempo=tempo_name, games=len(after), need=need)
         elif ch is None:
-            verdict = "Önceki dönemde bu hatayı bu tempoda hiç yapmamıştın, karşılaştırma yapılamıyor."
+            verdict = t("focus.no_baseline")
         elif ch <= -20:
-            verdict = f"İşe yarıyor: {NAMES[tempo]}'te oyun başına bu hata %{abs(ch):.0f} azaldı."
+            verdict = t("focus.working", tempo=tempo_name, pct=f"{abs(ch):.0f}")
         elif ch >= 20:
-            verdict = (f"{NAMES[tempo]}'te işe yaramamış görünüyor: oyun başına bu hata "
-                       f"%{ch:.0f} arttı. Çalışma şeklini değiştirmeyi düşün.")
+            verdict = t("focus.not_working", tempo=tempo_name, pct=f"{ch:.0f}")
         else:
-            verdict = f"{NAMES[tempo]}'te belirgin bir değişiklik yok, aynı seviyede."
-        d["focus"] = dict(id=focus.id, label=CATEGORY_LABELS.get(focus.category, focus.category),
+            verdict = t("focus.no_change", tempo=tempo_name)
+        d["focus"] = dict(id=focus.id, label=category_labels.get(focus.category, focus.category),
                           started=focus.started_at, note=focus.note, before=round(rb, 2),
                           after=round(ra, 2), before_games=len(before), after_games=len(after),
                           verdict=verdict)
@@ -214,7 +215,7 @@ def build(s, p, tempo: str | None = None, now: datetime | None = None) -> dict:
 
 def _comments(d, tempo, rules) -> list[str]:
     out = []
-    name = NAMES[tempo]
+    name = t(f"tempo.{tempo}")
     w = d["week"]
     need = rules["min_week_games"]
     if w["this_games"] >= need and w["prev_games"] >= need:
@@ -222,39 +223,39 @@ def _comments(d, tempo, rules) -> list[str]:
             if r["change"] is None or r["n"] < 8:
                 continue  # too few occurrences to mean anything
             if r["change"] <= -25:
-                out.append(f"{r['label']} bu hafta geçen haftaya göre %{abs(r['change']):.0f} azaldı. Güzel gidiyor.")
+                out.append(t("comment.week_down", label=r["label"],
+                             pct=f"{abs(r['change']):.0f}"))
             elif r["change"] >= 25:
-                out.append(f"{r['label']} bu hafta %{r['change']:.0f} arttı. Buna dikkat et.")
+                out.append(t("comment.week_up", label=r["label"], pct=f"{r['change']:.0f}"))
     elif w["this_games"] < need:
-        out.append(f"Bu hafta {name}'te {w['this_games']} oyun var. Haftalık karşılaştırma için "
-                   f"bu tempoda en az {need} oyun lazım.")
+        out.append(t("comment.week_few_games", tempo=name, games=w["this_games"], need=need))
 
     wk = [x for x in d["weeks"] if x["accuracy"] is not None and x["games"] >= need]
     if len(wk) >= 6:
         recent = sum(x["accuracy"] for x in wk[-3:]) / 3
         older = sum(x["accuracy"] for x in wk[-6:-3]) / 3
         if recent - older >= 2:
-            out.append(f"Son 3 haftada {name} isabetin {older:.1f}'den {recent:.1f}'e çıktı.")
+            out.append(t("comment.accuracy_up", tempo=name, old=f"{older:.1f}",
+                         new=f"{recent:.1f}"))
         elif older - recent >= 2:
-            out.append(f"Son 3 haftada {name} isabetin {older:.1f}'den {recent:.1f}'e düştü.")
+            out.append(t("comment.accuracy_down", tempo=name, old=f"{older:.1f}",
+                         new=f"{recent:.1f}"))
 
     c = d.get("clock")
     if c:
-        if c["lost_on_time"] >= 3 and c["lost_on_time_pct"] is not None and c["lost_on_time_pct"] >= 25:
-            msg = (f"Son 30 günde {name} mağlubiyetlerinin %{c['lost_on_time_pct']}'i zamandan.")
+        if (c["lost_on_time"] >= 3 and c["lost_on_time_pct"] is not None
+                and c["lost_on_time_pct"] >= 25):
+            msg = t("comment.lost_on_time", tempo=name, pct=c["lost_on_time_pct"])
             if c["lost_on_time_ok"]:
-                msg += (f" Bunların {c['lost_on_time_ok']} tanesinde pozisyonun iyi ya da eşitti; "
-                        "yani oyunu tahtada değil saatte kaybediyorsun.")
+                msg += t("comment.lost_on_time_ok", n=c["lost_on_time_ok"])
             out.append(msg)
         if tempo == "bullet" and c["won_on_time"] >= 3:
-            out.append(f"Son 30 günde {c['won_on_time']} bullet oyununu rakibin süresi bitince kazandın. "
-                       "Bullet'ta bu meşru bir silah, hızını koru.")
+            out.append(t("comment.won_on_time", n=c["won_on_time"]))
         if c["opening_use"] is not None:
             limit = {"bullet": 20, "blitz": 25, "rapid": 30}.get(tempo, 30)
             if c["opening_use"] > limit:
-                out.append(f"{name}'te ilk 10 hamlede sürenin ortalama %{c['opening_use']:.0f}'ini "
-                           "harcıyorsun. Açılışı daha hızlı oynarsan sona daha çok süre kalır.")
+                out.append(t("comment.opening_time", tempo=name,
+                             pct=f"{c['opening_use']:.0f}"))
         if c["trouble_pct"] is not None and c["trouble_pct"] >= 35:
-            out.append(f"{name} hatalarının %{c['trouble_pct']}'i zaman baskısında. Sorun bilgiden çok "
-                       "saat yönetimi olabilir.")
+            out.append(t("comment.time_trouble", tempo=name, pct=c["trouble_pct"]))
     return out

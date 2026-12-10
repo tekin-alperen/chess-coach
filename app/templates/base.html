@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -40,8 +40,8 @@
   .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:.78rem; background:var(--acc2); }
   .meter { height:8px; background:var(--line); border-radius:4px; overflow:hidden; min-width:60px; }
   .meter i { display:block; height:100%; background:var(--acc); }
-  .bars { display:flex; align-items:flex-end; gap:6px; margin-top:6px; }
-  .bars .col { flex:1; display:flex; flex-direction:column; align-items:center; min-width:0; }
+  .bars { display:flex; align-items:flex-end; gap:6px; margin-top:6px; overflow-x:auto; padding-bottom:4px; }
+  .bars .col { flex:1; display:flex; flex-direction:column; align-items:center; min-width:46px; }
   .bars .track { height:110px; width:100%; display:flex; align-items:flex-end; }
   .bars .bar { width:100%; background:var(--acc); border-radius:4px 4px 0 0; min-height:2px; }
   .bars .v { font-size:.72rem; color:var(--ink); margin-bottom:2px; font-variant-numeric:tabular-nums; }
@@ -60,14 +60,14 @@
 <body>
 <header><div class="in">
   <a class="brand" href="/">♞ Chess Coach</a>
-  <a href="/">Özet</a>
-  <a href="/games">Oyunlar</a>
+  <a href="/">{{ t('nav.summary') }}</a>
+  <a href="/games">{{ t('nav.games') }}</a>
 </div></header>
 <main>
 {% if status.running %}
-<div class="notice">Güncelleniyor: {{ status.message }}. Sayfa kendini yenileyecek.</div>
+<div class="notice">{{ t('status.running', message=status.message) }}</div>
 {% elif status.errors %}
-<div class="notice err">Son güncellemede sorun çıktı: {{ status.errors | join(" · ") }}</div>
+<div class="notice err">{{ t('status.errors', errors=status.errors | join(" · ")) }}</div>
 {% endif %}
 {% block body %}{% endblock %}
 </main>
