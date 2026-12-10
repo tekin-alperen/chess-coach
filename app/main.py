@@ -1,6 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from . import config, insights
 from .analyzer import ANALYSIS_VERSION, CATEGORIES, PHASES
+from .insights import severity_counts
 from .config import ENABLE_SCHEDULER, SYNC_HOUR_UTC
 from .db import Focus, Game, SessionLocal, get_profile, init_db, my_usernames
 from .tempo import RULES, group_of
@@ -65,7 +66,18 @@ def _helpers() -> dict:
         tc_label=lambda k: label("time_class", k),
         res=lambda k: label("result", k),
         color=lambda c: label("color", c),
+        evidence=evidence_text,
+        help=lambda k: label("category_help", k),
     )
+
+
+def evidence_text(m) -> str:
+    """What the engine line shows for a marked move, in words."""
+    if not m.evidence:
+        return ""
+    line = m.best_line if m.evidence in ("mate_missed", "material_missed") else m.refutation_line
+    points = abs(m.material_swing) if m.material_swing is not None else ""
+    return t(f"evidence.{m.evidence}", line=line or "", points=points)
 
 
 def _page(request, name, **ctx):
@@ -81,7 +93,7 @@ def writable() -> None:
 
 @app.get("/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "analysis_version": ANALYSIS_VERSION}
 
 
 @app.get("/status")
@@ -96,15 +108,18 @@ def dashboard(request: Request, tc: str | None = None):
         p = get_profile(s)
         if not my_usernames(p):
             return HTMLResponse(t("error.no_username"), status_code=500)
-        total = s.scalar(select(func.count()).select_from(Game).where(mine(p)))
+        window = (mine(p), Game.played_at >= datetime.utcnow() - timedelta(days=p.history_days))
+        total = s.scalar(select(func.count()).select_from(Game).where(*window))
         analyzed = s.scalar(select(func.count()).select_from(Game)
-                            .where(mine(p), Game.analyzed.is_(True)))
+                            .where(*window, Game.analyzed.is_(True)))
+        failed = s.scalar(select(func.count()).select_from(Game)
+                          .where(*window, Game.analysis_failed.is_(True)))
         data = insights.build(s, p, tempo=tc)
         pending = s.scalar(select(func.count()).select_from(Game).where(
-            mine(p), Game.analysis_version < ANALYSIS_VERSION, Game.analysis_failed.is_(False)))
+            *window, Game.analysis_version < ANALYSIS_VERSION, Game.analysis_failed.is_(False)))
         return _page(request, "dashboard.html", p=p, d=data, total=total, analyzed=analyzed,
-                     categories=labels("category", CATEGORIES), sync_hour=SYNC_HOUR_UTC,
-                     pending=pending)
+                     failed=failed, categories=labels("category", CATEGORIES),
+                     sync_hour=SYNC_HOUR_UTC, pending=pending)
 
 
 @app.post("/sync", dependencies=[Depends(writable)])
@@ -151,7 +166,8 @@ def games_list(request: Request, page: int = 1, tc: str = "", result: str = ""):
                                .order_by(Game.played_at.desc())
                                .offset((page - 1) * per).limit(per)))
         tcs = list(s.scalars(select(Game.time_class).where(mine(p)).distinct()))
-        return _page(request, "games.html", games=games, page=page,
+        sev = {g.id: severity_counts(g.mistakes) for g in games}
+        return _page(request, "games.html", games=games, sev=sev, page=page,
                      pages=max(1, -(-total // per)), total=total, tc=tc, result=result, tcs=tcs)
 
 
@@ -164,4 +180,4 @@ def game_detail(request: Request, gid: int):
         grp = group_of(g.time_class)
         return _page(request, "game.html", g=g, labels=labels("category", CATEGORIES),
                      phases=labels("phase", PHASES), tempo_name=t(f"tempo.{grp}"),
-                     min_drop=RULES[grp]["min_drop"])
+                     min_drop=RULES[grp]["min_drop"], sev=severity_counts(g.mistakes))

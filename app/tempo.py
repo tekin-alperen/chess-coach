@@ -24,7 +24,7 @@ RULES = {
         min_drop=10, trouble_abs=None, trouble_pct=None, min_week_games=2, has_clock=False),
 }
 
-# Names, intros and tips for each time control are in app/locales/*.json.
+# Names, intros and tips for each time control are in app/text.json.
 
 
 def group_of(time_class: str | None) -> str:

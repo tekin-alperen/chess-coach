@@ -13,6 +13,16 @@ from .config import USER_AGENT
 
 log = logging.getLogger("fetchers")
 
+class PartialFetch(Exception):
+    """Some monthly archives could not be downloaded. Carries the games that did arrive."""
+
+    def __init__(self, games: list[dict], failed: list[str]):
+        super().__init__(f"could not download {len(failed)} monthly archive(s): "
+                         f"{', '.join(failed)}")
+        self.games = games
+        self.failed = failed
+
+
 DRAW_CODES = {"agreed", "repetition", "stalemate", "insufficient", "50move",
               "timevsinsufficient"}
 
@@ -52,6 +62,7 @@ def _opening_from_pgn(pgn: str) -> tuple[str | None, str | None]:
 def fetch_chesscom(username: str, since: datetime) -> list[dict]:
     """Return standard-rules games ending at or after `since` (UTC, naive)."""
     out: list[dict] = []
+    failed: list[str] = []
     u = username.lower()
     since_month = (since.year, since.month)
     with _client() as c:
@@ -64,9 +75,15 @@ def fetch_chesscom(username: str, since: datetime) -> list[dict]:
             y, m = int(parts[-2]), int(parts[-1])
             if (y, m) < since_month:
                 continue
-            mr = _get(c, month_url)
+            try:
+                mr = _get(c, month_url)
+            except httpx.HTTPError as e:
+                log.warning("chess.com archive %s failed: %s", month_url, e)
+                failed.append(f"{y}-{m:02d}")
+                continue
             if mr.status_code != 200:
                 log.warning("chess.com archive %s -> %s", month_url, mr.status_code)
+                failed.append(f"{y}-{m:02d}")
                 continue
             for g in mr.json().get("games", []):
                 if g.get("rules") != "chess" or not g.get("pgn"):
@@ -96,6 +113,8 @@ def fetch_chesscom(username: str, since: datetime) -> list[dict]:
                     eco=eco, opening=opening,
                     pgn=g["pgn"],
                 ))
+    if failed:
+        raise PartialFetch(out, failed)
     return out
 
 

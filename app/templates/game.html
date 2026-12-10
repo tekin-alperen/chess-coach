@@ -11,24 +11,27 @@
 <div class="card">
   <div class="stats">
     <div class="stat"><div class="num">{{ g.accuracy if g.accuracy is not none else '-' }}</div><div class="lbl">{{ t('game.accuracy') }}</div></div>
-    <div class="stat"><div class="num">{{ g.avg_cp_loss if g.avg_cp_loss is not none else '-' }}</div><div class="lbl">{{ t('game.avg_cp_loss') }}</div></div>
-    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'blunder') | list | length }}</div><div class="lbl">{{ t('game.blunders') }}</div></div>
-    <div class="stat"><div class="num">{{ g.mistakes | selectattr('severity', 'equalto', 'mistake') | list | length }}</div><div class="lbl">{{ t('game.mistakes') }}</div></div>
+    <div class="stat"><div class="num">{{ sev.total }}</div><div class="lbl">{{ t('game.marked') }}</div></div>
+    <div class="stat"><div class="num">{{ sev.blunder }}</div><div class="lbl">{{ t('game.blunders') }}</div></div>
+    <div class="stat"><div class="num">{{ sev.mistake }}</div><div class="lbl">{{ t('game.mistakes') }}</div></div>
+    <div class="stat"><div class="num">{{ sev.inaccuracy }}</div><div class="lbl">{{ t('game.inaccuracies') }}</div></div>
   </div>
 </div>
 <div class="card">
   <h2>{{ t('game.mistakes_title') }}</h2>
   {% if g.mistakes %}
   <table>
-    <tr><th>{{ t('col.move') }}</th><th>{{ t('col.played') }}</th><th>{{ t('col.better') }}</th><th>{{ t('col.opp_reply') }}</th><th>{{ t('col.type') }}</th><th>{{ t('col.phase') }}</th><th class="n">{{ t('col.loss') }}</th><th></th></tr>
+    <tr><th>{{ t('col.move') }}</th><th>{{ t('col.played') }}</th><th>{{ t('col.better') }}</th><th>{{ t('col.type_evidence') }}</th><th>{{ t('col.phase') }}</th><th>{{ t('col.clock') }}</th><th class="n">{{ t('col.loss') }}</th><th></th></tr>
     {% for m in g.mistakes %}
     <tr{% if m.win_drop < min_drop %} style="opacity:.55"{% endif %}>
       <td>{{ m.move_number }}{% if g.color == 'black' %}...{% else %}.{% endif %}</td>
       <td class="{{ m.severity }}">{{ m.played }}</td>
       <td>{{ m.best or '-' }}</td>
-      <td>{{ m.opp_reply or '-' }}</td>
-      <td>{{ labels[m.category] }}{% if m.time_trouble %} <span class="tag">{{ t('game.time_tag') }}{% if m.clock_left is not none %} {{ t('game.seconds', s=m.clock_left | round | int) }}{% endif %}</span>{% endif %}</td>
+      <td>{{ labels.get(m.category, m.category) }}
+        {% if m.evidence %}<div class="mute" style="font-size:.82rem">{{ evidence(m) }}</div>{% endif %}
+        {% if m.category == 'unclassified' and m.best_line %}<div class="mute" style="font-size:.82rem">{{ t('game.engine_line', line=m.best_line) }}</div>{% endif %}</td>
       <td>{{ phases[m.phase] }}</td>
+      <td>{% if m.clock_left is not none %}{{ t('game.clock_left', s=m.clock_left | round | int) }}{% if m.time_spent is not none %}, {{ t('game.time_spent', s=m.time_spent | round(1)) }}{% endif %}{% if m.time_trouble %} <span class="tag">{{ t('game.time_tag') }}</span>{% endif %}{% else %}-{% endif %}</td>
       <td class="n">{{ pct(m.win_drop) }}</td>
       <td><a href="{{ m.fen_before | fenlink(g.color) }}" target="_blank">{{ t('link.position') }}</a></td>
     </tr>

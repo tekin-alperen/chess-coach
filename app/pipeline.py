@@ -9,12 +9,15 @@ from sqlalchemy import func, or_, and_, select
 
 from .analyzer import ANALYSIS_VERSION, analyze_pgn, close_engine, open_engine
 from .db import Game, Mistake, SessionLocal, get_profile, init_db
-from .fetchers import fetch_chesscom, fetch_lichess
+from .fetchers import PartialFetch, fetch_chesscom, fetch_lichess
 from .text import t
+
+MAX_ATTEMPTS = 3  # a game that fails this many runs in a row is set aside
 
 log = logging.getLogger("pipeline")
 _lock = threading.Lock()
-status = {"running": False, "message": "", "started": None, "finished": None, "errors": []}
+status = {"running": False, "message": "", "started": None, "finished": None, "errors": [],
+          "failed_games": 0}
 
 
 def _msg(key: str, **args) -> str:
@@ -75,13 +78,23 @@ def fetch_new() -> int:
             attr = f"{source}_fetched_from"
             fetched_from = getattr(p, attr)
             since = _since(s, source, user, cutoff, fetched_from)
+            complete = True
             try:
                 games = fn(user, since)
+            except PartialFetch as e:
+                # Keep what arrived, but do not mark the window as downloaded: the next run
+                # fetches the whole window again so the missing months are filled in.
+                log.warning("partial fetch from %s: %s", source, e)
+                status["errors"].append(f"{source}: {e}")
+                games, complete = e.games, False
             except Exception as e:  # keep going with the other site
                 log.exception("fetch failed")
                 status["errors"].append(f"{source}: {err_text(e)}")
                 continue
-            setattr(p, attr, since if fetched_from is None else min(fetched_from, since))
+            if complete:
+                setattr(p, attr, since if fetched_from is None else min(fetched_from, since))
+            else:
+                setattr(p, attr, None)
             existing = set(s.scalars(select(Game.external_id).where(Game.source == source)))
             for g in games:
                 if g["external_id"] in existing:
@@ -115,8 +128,12 @@ def analyze_pending(max_games: int | None = None) -> int:
                                     time_class=g.time_class)
                 except Exception as e:
                     log.warning("analysis failed for game %s: %s", gid, err_text(e))
-                    g.analysis_failed = True
+                    # Try again on later runs; give up only after repeated failures.
+                    g.analysis_attempts = (g.analysis_attempts or 0) + 1
+                    g.last_error = err_text(e)[:200]
+                    g.analysis_failed = g.analysis_attempts >= MAX_ATTEMPTS
                     s.commit()
+                    status["failed_games"] = status.get("failed_games", 0) + 1
                     # The engine may be stuck or dead after a failure; start a fresh one.
                     close_engine(engine)
                     engine = open_engine()
@@ -126,7 +143,9 @@ def analyze_pending(max_games: int | None = None) -> int:
                     g.mistakes.append(Mistake(**m))
                 g.my_moves, g.avg_cp_loss, g.accuracy = r["my_moves"], r["avg_cp_loss"], r["accuracy"]
                 g.termination, g.final_eval = r["termination"], r["final_eval"]
-                g.clock_end, g.clock_after10 = r["clock_end"], r["clock_after10"]
+                g.clock_end = r["clock_end"]
+                g.opening_spent, g.opening_eval = r["opening_spent"], r["opening_eval"]
+                g.analysis_attempts, g.last_error = 0, None
                 g.analysis_version = ANALYSIS_VERSION
                 g.analyzed = True
                 s.commit()
@@ -139,15 +158,22 @@ def analyze_pending(max_games: int | None = None) -> int:
 def run_sync() -> None:
     if not _lock.acquire(blocking=False):
         return
-    status.update(running=True, started=datetime.utcnow(), errors=[],
-                  message=_msg("starting"))
+    status.update(running=True, started=datetime.utcnow(), errors=[], message=_msg("starting"),
+                  failed_games=0)
     try:
         added = fetch_new()
         analyzed = analyze_pending()
         with SessionLocal() as s:
-            get_profile(s).last_sync = datetime.utcnow()
+            p = get_profile(s)
+            p.last_attempt = datetime.utcnow()
+            # "Last sync" only moves when every download and analysis went through.
+            if not status["errors"] and not status["failed_games"]:
+                p.last_sync = p.last_attempt
             s.commit()
-        status["message"] = _msg("done", added=added, analyzed=analyzed)
+        msg = _msg("done", added=added, analyzed=analyzed)
+        if status["failed_games"]:
+            msg += _msg("retry_later", n=status["failed_games"])
+        status["message"] = msg
     except Exception as e:
         log.exception("sync failed")
         status["errors"].append(err_text(e))

@@ -4,7 +4,9 @@
   <div style="margin-right:auto">
     <h1>{{ p.chesscom_username or p.lichess_username }}</h1>
     <div class="mute">{% if p.chesscom_username %}Chess.com: {{ p.chesscom_username }}{% endif %}{% if p.chesscom_username and p.lichess_username %} · {% endif %}{% if p.lichess_username %}Lichess: {{ p.lichess_username }}{% endif %}</div>
-    <div class="mute">{{ t('dashboard.analyzed_line', analyzed=analyzed, total=total, days=p.history_days, last_sync=dt(p.last_sync), hour=sync_hour) }}</div>
+    <div class="mute">
+      {{ t('dashboard.analyzed_line', analyzed=analyzed, total=total, days=p.history_days, last_sync=dt(p.last_sync), hour=sync_hour) }}{% if failed %} {{ t('dashboard.failed_games', n=failed) }}{% endif %}{% if p.last_attempt and (not p.last_sync or p.last_attempt > p.last_sync) %} {{ t('dashboard.last_attempt_incomplete', when=dt(p.last_attempt)) }}{% endif %}
+    </div>
   </div>
   {% if read_only %}
   <span class="mute">{{ t('dashboard.read_only') }}</span>
@@ -36,7 +38,8 @@
     <h2>{{ t('dashboard.top_title', tempo=d.tempo_name) }}</h2>
     {% if d.top %}
       <div style="font-size:1.25rem;font-weight:650">{{ d.top.label }}</div>
-      <div class="mute">{{ t('dashboard.top_count', count=d.top.count, per_game=d.top.per_game) }}</div>
+      <div class="mute">{{ t('dashboard.top_count', count=d.top.count, per100=d.top.per100) }}</div>
+      <p class="mute" style="margin:.4em 0">{{ help(d.top.key) }}</p>
       <p>{{ d.top.tip }}</p>
     {% else %}<p class="mute">{{ t('dashboard.top_none') }}</p>{% endif %}
   </div>
@@ -51,10 +54,10 @@
 <div class="card">
   <h2>{{ t('dashboard.last30_title') }}</h2>
   <div class="stats">
-    <div class="stat"><div class="num">{{ d.last30.games }}</div><div class="lbl">{{ t('dashboard.stat_games') }}</div></div>
+    <div class="stat"><div class="num">{{ d.last30.games }}</div><div class="lbl">{{ t('dashboard.stat_games_moves', moves=d.last30.moves) }}</div></div>
     <div class="stat"><div class="num">{{ d.last30.win }}/{{ d.last30.draw }}/{{ d.last30.loss }}</div><div class="lbl">{{ t('dashboard.stat_wdl') }}</div></div>
     <div class="stat"><div class="num">{{ d.last30.accuracy if d.last30.accuracy is not none else '-' }}</div><div class="lbl">{{ t('dashboard.stat_accuracy') }}</div></div>
-    <div class="stat"><div class="num">{{ d.last30.per_game }}</div><div class="lbl">{{ t('dashboard.stat_per_game') }}</div></div>
+    <div class="stat"><div class="num">{{ d.last30.per100 }}</div><div class="lbl">{{ t('dashboard.stat_per100') }}</div></div>
   </div>
 </div>
 
@@ -76,7 +79,9 @@
   {% if d.focus %}
     <p><b>{{ d.focus.label }}</b> <span class="mute">· {{ t('dashboard.focus_since', date=date(d.focus.started)) }}{% if d.focus.note %} · {{ d.focus.note }}{% endif %}</span></p>
     <p>{{ d.focus.verdict }}</p>
+    {% if d.focus.before is not none %}
     <p class="mute">{{ t('dashboard.focus_compare', tempo=d.tempo_name, before=d.focus.before, before_games=d.focus.before_games, after=d.focus.after, after_games=d.focus.after_games) }}</p>
+    {% endif %}
     {% if not read_only %}
     <form method="post" action="/focus/end"><input type="hidden" name="tc" value="{{ d.tempo }}"><button class="ghost">{{ t('dashboard.focus_end') }}</button></form>
     {% endif %}
@@ -88,7 +93,7 @@
   {% if not read_only %}
   <form class="row" method="post" action="/focus" style="margin-top:8px">
     <input type="hidden" name="tc" value="{{ d.tempo }}">
-    <select name="category">{% for k, v in categories.items() %}<option value="{{ k }}" {% if d.top and d.top.key == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+    <select name="category">{% for k, v in categories.items() if k != 'unclassified' %}<option value="{{ k }}" {% if d.top and d.top.key == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
     <input name="note" placeholder="{{ t('dashboard.focus_note_placeholder') }}" style="min-width:240px">
     <button>{% if d.focus %}{{ t('dashboard.focus_new') }}{% else %}{{ t('dashboard.focus_start') }}{% endif %}</button>
   </form>
@@ -100,22 +105,24 @@
     <h2>{{ t('dashboard.categories_title') }}</h2>
     {% set mx = (d.categories | map(attribute='count') | max) or 1 %}
     <table>
-      <tr><th>{{ t('col.type') }}</th><th class="n">{{ t('col.count') }}</th><th class="n">{{ t('col.per_game') }}</th><th></th></tr>
+      <tr><th>{{ t('col.type') }}</th><th class="n">{{ t('col.count') }}</th><th class="n">{{ t('col.per100') }}</th><th></th></tr>
       {% for c in d.categories %}
-      <tr><td>{{ c.label }}</td><td class="n">{{ c.count }}</td><td class="n">{{ c.per_game }}</td>
+      <tr><td title="{{ help(c.key) }}">{{ c.label }}</td><td class="n">{{ c.count }}</td><td class="n">{{ c.per100 }}</td>
           <td style="width:30%"><div class="meter"><i style="width:{{ (c.count / mx * 100) | round }}%"></i></div></td></tr>
       {% endfor %}
     </table>
+    <details style="margin-top:10px"><summary class="mute">{{ t('dashboard.labels_help_title') }}</summary>
+      <ul class="comments mute" style="margin-top:6px">{% for k, v in categories.items() %}<li><b>{{ v }}:</b> {{ help(k) }}</li>{% endfor %}</ul>
+    </details>
   </div>
   <div class="card">
     <h2>{{ t('dashboard.week_title') }}</h2>
     <p class="mute" style="margin-top:-6px">{{ t('dashboard.week_sub', this=d.week.this_games, prev=d.week.prev_games) }}</p>
     <table>
-      <tr><th>{{ t('col.type') }}</th><th class="n">{{ t('col.last_week') }}</th><th class="n">{{ t('col.this_week') }}</th><th class="n">{{ t('col.change') }}</th></tr>
+      <tr><th>{{ t('col.type') }}</th><th class="n">{{ t('col.last_week') }}</th><th class="n">{{ t('col.this_week') }}</th><th>{{ t('col.difference') }}</th></tr>
       {% for r in d.week.rows %}
-      <tr><td>{{ r.label }}</td><td class="n">{{ r.prev }}</td><td class="n">{{ r.this }}</td>
-        <td class="n {% if r.change is not none and r.change > 0 %}up{% elif r.change is not none and r.change < 0 %}down{% endif %}">
-          {% if r.change is none %}-{% else %}{{ '%+.0f' % r.change }}%{% endif %}</td></tr>
+      <tr><td>{{ r.label }}</td><td class="n">{{ r.earlier }}</td><td class="n">{{ r.recent }}</td>
+        <td class="{% if r.verdict == 'more' %}up{% elif r.verdict == 'less' %}down{% else %}mute{% endif %}">{{ t('verdict.' ~ r.verdict) }}</td></tr>
       {% endfor %}
     </table>
   </div>
@@ -127,7 +134,7 @@
   <div class="bars">
     {% for w in d.weeks %}
     <div class="col" title="{{ n_games(w.games) }}">
-      <div class="v">{{ w.mistakes_per_game if w.games else '' }}</div>
+      <div class="v">{{ w.per100 if w.games else '' }}</div>
       <div class="track"><div class="bar" style="height:{{ w.height }}%"></div></div>
       <div class="x">{{ w.label }}</div>
       <div class="x">{{ n_games(w.games) }}</div>
@@ -148,11 +155,12 @@
   </div>
   <div class="card">
     <h2>{{ t('dashboard.openings_title') }}</h2>
+    <p class="mute" style="margin-top:-6px">{{ t('dashboard.openings_sub') }}</p>
     {% if d.openings %}
     <table>
-      <tr><th>{{ t('col.color') }}</th><th>{{ t('col.opening') }}</th><th class="n">{{ t('col.games') }}</th><th class="n">{{ t('col.score') }}</th></tr>
+      <tr><th>{{ t('col.color') }}</th><th>{{ t('col.opening') }}</th><th class="n">{{ t('col.games') }}</th><th class="n">{{ t('col.after_opening') }}</th><th class="n">{{ t('col.score') }}</th></tr>
       {% for o in d.openings %}
-      <tr><td>{{ o.color }}</td><td>{{ o.name }}</td><td class="n">{{ o.games }}</td><td class="n">{{ pct(o.score) }}</td></tr>
+      <tr><td>{{ o.color }}</td><td>{{ o.name }}</td><td class="n">{{ o.games }}</td><td class="n">{{ '%+.1f' % o.eval }}</td><td class="n mute">{{ pct(o.score) }}</td></tr>
       {% endfor %}
     </table>
     {% else %}<p class="mute">{{ t('dashboard.openings_none') }}</p>{% endif %}
@@ -162,18 +170,20 @@
 <div class="card">
   <h2>{{ t('dashboard.recent_title') }}</h2>
   <table>
-    <tr><th>{{ t('col.date') }}</th><th>{{ t('col.move') }}</th><th>{{ t('col.played') }}</th><th>{{ t('col.better') }}</th><th>{{ t('col.type') }}</th><th></th></tr>
+    <tr><th>{{ t('col.date') }}</th><th>{{ t('col.move') }}</th><th>{{ t('col.played') }}</th><th>{{ t('col.better') }}</th><th>{{ t('col.type_evidence') }}</th><th></th></tr>
     {% for m in d.recent %}
     <tr>
       <td>{{ date(m.game.played_at) }}</td>
       <td>{{ m.move_number }}{% if m.game.color == 'black' %}...{% else %}.{% endif %}</td>
       <td class="{{ m.severity }}">{{ m.played }}</td>
       <td>{{ m.best or '-' }}</td>
-      <td>{{ d.labels[m.category] }}</td>
+      <td>{{ d.labels.get(m.category, m.category) }}{% if m.evidence %}<div class="mute" style="font-size:.82rem">{{ evidence(m) }}</div>{% endif %}</td>
       <td><a href="{{ m.fen_before | fenlink(m.game.color) }}" target="_blank">{{ t('link.position') }}</a> · <a href="/games/{{ m.game.id }}">{{ t('link.game') }}</a></td>
     </tr>
     {% endfor %}
   </table>
 </div>
+
+<p class="mute">{{ t('dashboard.method_note') }}</p>
 {% endif %}
 {% endblock %}

@@ -10,18 +10,24 @@ from .fetchers import initial_seconds, parse_pgn
 from .tempo import group_of, in_time_trouble
 
 # Bump when analysis output changes; older games get re-analyzed in the background.
-ANALYSIS_VERSION = 2
+ANALYSIS_VERSION = 3
 STORE_MIN_DROP = 10  # store inaccuracies too; each time control decides what it counts
 
 VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9,
           chess.KING: 100}
 MATE = 10000
 CLAMP = 1000
+LINE_PLIES = 8        # how far an engine line is played out to measure material
+LINE_PLIES_MAX = 12   # keep going past LINE_PLIES only while captures continue
+MATERIAL_MIN = 2      # pawns of material that make a motif concrete
 
-# Mistake types and game phases; their display names are in app/locales/*.json.
-CATEGORIES = ("hanging_piece", "missed_threat", "missed_tactic", "opening_error",
-              "middlegame_plan", "endgame_error")
+# Labels only claim what the engine line shows. Anything without a concrete motif is
+# reported as such, not guessed at. Display names and explanations are in app/text.json.
+CATEGORIES = ("hanging_piece", "missed_threat", "missed_tactic", "unclassified")
 PHASES = ("opening", "middlegame", "endgame")
+# What the evidence for a label is; shown with the engine line through app/text.json.
+EVIDENCE = ("mate_missed", "mate_allowed", "material_lost", "material_missed", "none")
+
 
 
 def open_engine(attempts: int = 3) -> chess.engine.SimpleEngine:
@@ -67,53 +73,102 @@ def _phase(board: chess.Board) -> str:
     return "middlegame"
 
 
-def _loses_material(board_after: chess.Board, reply: chess.Move, me: chess.Color) -> bool:
-    """Opponent's best reply captures one of my pieces and actually wins material."""
-    if not board_after.is_capture(reply) or board_after.is_en_passant(reply):
+def material(board: chess.Board, color: chess.Color) -> int:
+    """Material balance in pawns from `color`'s point of view (kings not counted)."""
+    total = 0
+    for p in board.piece_map().values():
+        if p.piece_type == chess.KING:
+            continue
+        total += VALUES[p.piece_type] if p.color == color else -VALUES[p.piece_type]
+    return total
+
+
+def play_line(board: chess.Board, pv: list[chess.Move] | None):
+    """Play an engine line far enough to see who wins material.
+    Returns (board at the end, moves actually played)."""
+    b = board.copy(stack=False)
+    played = []
+    for i, mv in enumerate(pv or []):
+        if i >= LINE_PLIES_MAX or mv not in b.legal_moves:
+            break
+        if i >= LINE_PLIES and not b.is_capture(mv):
+            break
+        b.push(mv)
+        played.append(mv)
+    return b, played
+
+
+def line_san(board: chess.Board, moves: list[chess.Move]) -> str | None:
+    if not moves:
+        return None
+    try:
+        return board.variation_san(moves)
+    except ValueError:
+        return None
+
+
+def _first_capture_of(board: chess.Board, moves, victim_color: chess.Color):
+    """First move in `moves` that captures a piece of `victim_color`: (index, square)."""
+    b = board.copy(stack=False)
+    for i, mv in enumerate(moves):
+        if b.is_capture(mv):
+            target = mv.to_square
+            if b.is_en_passant(mv):
+                target = mv.to_square + (-8 if b.turn == chess.WHITE else 8)
+            piece = b.piece_at(target)
+            if piece is not None and piece.color == victim_color:
+                return i, mv.to_square
+        b.push(mv)
+    return None, None
+
+
+def _threat_existed(board: chess.Board, sq: int, me: chess.Color) -> bool:
+    """Before my move, could the opponent already take on `sq` and win material?"""
+    piece = board.piece_at(sq)
+    if piece is None or piece.color != me or not board.is_attacked_by(not me, sq):
         return False
-    victim = board_after.piece_at(reply.to_square)
-    attacker = board_after.piece_at(reply.from_square)
-    if victim is None or attacker is None or victim.color != me:
-        return False
-    if VALUES[victim.piece_type] > VALUES[attacker.piece_type]:
+    cheapest = min(VALUES[board.piece_at(a).piece_type] for a in board.attackers(not me, sq))
+    if cheapest < VALUES[piece.piece_type]:
         return True
-    return not board_after.is_attacked_by(me, reply.to_square)
+    return not board.is_attacked_by(me, sq)
 
 
-def _classify(board: chess.Board, move: chess.Move, best: chess.Move | None,
-              reply: chess.Move | None, before_score: int, after_reply_score: int,
-              me: chess.Color, phase: str) -> str:
+def classify(board: chess.Board, move: chess.Move, best_pv, reply_pv,
+             before_score: int, after_score: int, me: chess.Color) -> dict:
+    """Label a costly move using only what the engine lines show.
+    best_pv: engine line from the position before my move.
+    reply_pv: engine line (opponent to move) after my move."""
     after = board.copy(stack=False)
     after.push(move)
+    best_end, best_moves = play_line(board, best_pv)
+    reply_end, reply_moves = play_line(after, reply_pv)
+    best_gain = material(best_end, me) - material(board, me)
+    reply_loss = material(after, me) - material(reply_end, me)
+    best_line, reply_line = line_san(board, best_moves), line_san(after, reply_moves)
+    out = dict(best_line=best_line, refutation_line=reply_line, material_swing=None)
 
-    # Had a forced mate and played something else.
-    if before_score >= MATE - 100 and best is not None and best != move:
-        return "missed_tactic"
-    # Allowed a forced mate.
-    if after_reply_score <= -(MATE - 100):
-        return "missed_threat"
+    if before_score >= MATE - 100 and best_pv and best_pv[0] != move:
+        return dict(out, category="missed_tactic", evidence="mate_missed")
+    if after_score <= -(MATE - 100):
+        return dict(out, category="missed_threat", evidence="mate_allowed")
 
-    if reply is not None and _loses_material(after, reply, me):
-        sq = reply.to_square
-        if sq == move.to_square:
-            return "hanging_piece"          # moved a piece to an unsafe square
-        # Was that piece already under attack before my move? Then the threat was there.
-        if board.piece_at(sq) is not None and board.is_attacked_by(not me, sq):
-            pre = board.copy(stack=False)
-            pre.turn = not me
-            pre.ep_square = None
-            threat = chess.Move(reply.from_square, sq)
-            if pre.is_legal(threat) and _loses_material(pre, threat, me):
-                return "missed_threat"
-        return "hanging_piece"              # my move removed a defender / opened a line
+    if reply_loss >= MATERIAL_MIN:
+        idx, sq = _first_capture_of(after, reply_moves, me)
+        out = dict(out, material_swing=-reply_loss)
+        evidence = "material_lost"
+        if idx == 0:
+            # The very first reply takes one of my pieces: was it left en prise by my move?
+            if sq == move.to_square or not _threat_existed(board, sq, me):
+                return dict(out, category="hanging_piece", evidence=evidence)
+            return dict(out, category="missed_threat", evidence=evidence)
+        # Material goes after a check, fork or other forcing move: a tactic I allowed.
+        return dict(out, category="missed_threat", evidence=evidence)
 
-    if best is not None and (board.is_capture(best) or board.gives_check(best)):
-        return "missed_tactic"
+    if best_gain >= MATERIAL_MIN and best_pv and best_pv[0] != move:
+        return dict(out, category="missed_tactic", material_swing=best_gain,
+                    evidence="material_missed")
 
-    if reply is not None and after.gives_check(reply):
-        return "missed_threat"
-
-    return {"opening": "opening_error", "endgame": "endgame_error"}.get(phase, "middlegame_plan")
+    return dict(out, category="unclassified", evidence="none")
 
 
 def termination_of(game, result: str) -> str:
@@ -124,6 +179,33 @@ def termination_of(game, result: str) -> str:
     return "other"
 
 
+def increment_seconds(time_control: str | None) -> float:
+    if not time_control or "+" not in time_control:
+        return 0.0
+    try:
+        return float(time_control.split("+")[1])
+    except ValueError:
+        return 0.0
+
+
+def clock_facts(clocks: list, my_idx: list[int], start: float | None, inc: float) -> dict:
+    """For each of my moves: the clock when my turn began, and the time I spent on it.
+    %clk in a PGN is the time left after the move, increment already added; so
+    spent = clock at start of turn + increment - clock after the move."""
+    before, spent = {}, {}
+    prev = start
+    for i in my_idx:
+        after = clocks[i]
+        if after is None:
+            prev = None
+            continue
+        if prev is not None:
+            before[i] = prev
+            spent[i] = max(0.0, prev + inc - after)
+        prev = after
+    return {"before": before, "spent": spent}
+
+
 def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
                 time_control: str | None = None, depth: int = ANALYSIS_DEPTH,
                 time_class: str | None = None) -> dict:
@@ -132,6 +214,7 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
         raise ValueError("Could not read the PGN")
     me = chess.WHITE if color == "white" else chess.BLACK
     start = initial_seconds(time_control)
+    inc = increment_seconds(time_control)
     group = group_of(time_class)
     limit = chess.engine.Limit(depth=depth)
 
@@ -139,6 +222,8 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
     nodes = list(game.mainline())
     moves = [n.move for n in nodes]
     clocks = [n.clock() for n in nodes]
+    my_idx = [i for i in range(len(moves)) if (i % 2 == 0) == (board.turn == me)]
+    cf = clock_facts(clocks, my_idx, start, inc)
 
     # One engine call per position: infos[i] = analysis of the position before move i.
     infos = []
@@ -149,18 +234,17 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
     final_board = b
     infos.append(None if final_board.is_game_over() else engine.analyse(final_board, limit))
 
+    def score_after(i):
+        if infos[i + 1] is None:
+            o = final_board.outcome()
+            return MATE if o and o.winner == me else -MATE if o and o.winner is not None else 0
+        return _score(infos[i + 1], me)
+
     mistakes, losses, accs = [], [], []
     b = board.copy()
     for i, mv in enumerate(moves):
-        mover = b.turn
-        if mover == me:
-            before = _score(infos[i], me)
-            if infos[i + 1] is None:
-                outcome = final_board.outcome()
-                after = (MATE if outcome.winner == me else -MATE if outcome.winner is not None
-                         else 0)
-            else:
-                after = _score(infos[i + 1], me)
+        if b.turn == me:
+            before, after = _score(infos[i], me), score_after(i)
             b_cl, a_cl = max(-CLAMP, min(CLAMP, before)), max(-CLAMP, min(CLAMP, after))
             cp_loss = max(0, b_cl - a_cl)
             losses.append(cp_loss)
@@ -168,20 +252,23 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
             accs.append(max(0.0, min(100.0, 103.1668 * math.exp(-0.04354 * drop) - 3.1669)))
 
             if drop >= STORE_MIN_DROP:
-                best = infos[i]["pv"][0] if infos[i].get("pv") else None
-                reply = (infos[i + 1]["pv"][0]
-                         if infos[i + 1] is not None and infos[i + 1].get("pv") else None)
-                phase = _phase(b)
-                cat = _classify(b, mv, best, reply, before, after, me, phase)
-                clock = clocks[i]
-                trouble = in_time_trouble(group, clock, start)
+                best_pv = infos[i].get("pv") or []
+                reply_pv = (infos[i + 1].get("pv") or []) if infos[i + 1] is not None else []
+                c = classify(b, mv, best_pv, reply_pv, before, after, me)
                 after_board = b.copy(stack=False)
                 after_board.push(mv)
+                best = best_pv[0] if best_pv else None
+                reply = reply_pv[0] if reply_pv else None
+                clock_before = cf["before"].get(i)
                 mistakes.append(dict(
                     ply=i + 1,
                     move_number=b.fullmove_number,
-                    phase=phase,
-                    category=cat,
+                    phase=_phase(b),
+                    category=c["category"],
+                    evidence=c["evidence"],
+                    best_line=(c["best_line"] or "")[:160] or None,
+                    refutation_line=(c["refutation_line"] or "")[:160] or None,
+                    material_swing=c["material_swing"],
                     severity=("blunder" if drop >= 30 else "mistake" if drop >= 20
                               else "inaccuracy"),
                     played=b.san(mv),
@@ -191,14 +278,18 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
                     cp_loss=int(cp_loss),
                     win_drop=round(drop, 1),
                     fen_before=b.fen(),
-                    clock_left=clock,
-                    time_trouble=bool(trouble),
+                    clock_left=clock_before,           # clock when the decision began
+                    time_spent=cf["spent"].get(i),
+                    time_trouble=bool(in_time_trouble(group, clock_before, start)),
                 ))
         b.push(mv)
 
-    # Clock and final-position facts, used for the time-management view.
-    my_idx = [i for i in range(len(moves)) if (i % 2 == 0) == (board.turn == me)]
+    # Game-level facts for the time-management and opening views.
     my_clocks = [clocks[i] for i in my_idx if clocks[i] is not None]
+    first10 = my_idx[:10]
+    opening_spent = (sum(cf["spent"][i] for i in first10)
+                     if len(first10) == 10 and all(i in cf["spent"] for i in first10) else None)
+    opening_eval = (max(-CLAMP, min(CLAMP, score_after(my_idx[9]))) if len(my_idx) >= 10 else None)
     if infos[-1] is not None:
         final_eval = _score(infos[-1], me)
     else:
@@ -207,7 +298,8 @@ def analyze_pgn(pgn: str, color: str, engine: chess.engine.SimpleEngine,
     return dict(
         final_eval=max(-CLAMP, min(CLAMP, final_eval)),
         clock_end=my_clocks[-1] if my_clocks else None,
-        clock_after10=my_clocks[9] if len(my_clocks) >= 10 else None,
+        opening_spent=opening_spent,
+        opening_eval=opening_eval,
         termination=termination_of(game, ""),
         my_moves=len(losses),
         avg_cp_loss=round(sum(losses) / len(losses), 1) if losses else None,

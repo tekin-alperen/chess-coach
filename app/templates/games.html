@@ -11,7 +11,7 @@
 </form>
 <div class="card">
 <table>
-  <tr><th>{{ t('col.date') }}</th><th>{{ t('col.time_control') }}</th><th>{{ t('col.color') }}</th><th>{{ t('col.opponent') }}</th><th>{{ t('col.result') }}</th><th>{{ t('col.opening') }}</th><th class="n">{{ t('col.accuracy') }}</th><th class="n">{{ t('col.mistakes') }}</th></tr>
+  <tr><th>{{ t('col.date') }}</th><th>{{ t('col.time_control') }}</th><th>{{ t('col.color') }}</th><th>{{ t('col.opponent') }}</th><th>{{ t('col.result') }}</th><th>{{ t('col.opening') }}</th><th class="n">{{ t('col.accuracy') }}</th><th>{{ t('col.marked') }}</th></tr>
   {% for g in games %}
   <tr>
     <td><a href="/games/{{ g.id }}">{{ dt(g.played_at) }}</a></td>
@@ -21,7 +21,7 @@
     <td>{{ res(g.result) }}</td>
     <td class="mute">{{ g.opening or '-' }}</td>
     <td class="n">{% if g.analyzed %}{{ g.accuracy if g.accuracy is not none else '-' }}{% elif g.analysis_failed %}<span class="err">{{ t('games.failed') }}</span>{% else %}<span class="mute">{{ t('games.pending') }}</span>{% endif %}</td>
-    <td class="n">{% if g.analyzed %}{{ g.mistakes | length }}{% endif %}</td>
+    <td>{% if g.analyzed %}{% set c = sev[g.id] %}{{ c.total }}{% if c.total %} <span class="mute">({{ t('games.marked_breakdown', blunder=c.blunder, mistake=c.mistake, inaccuracy=c.inaccuracy) }})</span>{% endif %}{% endif %}</td>
   </tr>
   {% endfor %}
 </table>

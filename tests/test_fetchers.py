@@ -114,3 +114,25 @@ def test_fetch_lichess_reads_ndjson_and_skips_aborted_and_variants(monkeypatch):
         ("w1", "white", "win"), ("d1", "white", "draw"), ("l1", "black", "loss")]
     assert out[0]["time_control"] == "600+5"
     assert out[0]["url"] == "https://lichess.org/w1"
+
+
+def test_fetch_chesscom_reports_a_month_that_failed(monkeypatch):
+    since = datetime(2026, 10, 1)
+    nov_16 = int(datetime(2026, 11, 16).timestamp())
+
+    def handler(request):
+        url = str(request.url)
+        if url.endswith("/games/archives"):
+            return httpx.Response(200, json={"archives": [
+                "https://api.chess.com/pub/player/alperen/games/2026/10",
+                "https://api.chess.com/pub/player/alperen/games/2026/11"]})
+        if url.endswith("/2026/10"):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"games": [
+            chesscom_game("ok", nov_16, "alperen", "opp", "win", "resigned")]})
+
+    use_fake_http(monkeypatch, handler)
+    with pytest.raises(fetchers.PartialFetch) as info:
+        fetch_chesscom("alperen", since)
+    assert info.value.failed == ["2026-10"]
+    assert [g["external_id"] for g in info.value.games] == ["ok"]

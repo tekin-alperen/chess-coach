@@ -44,7 +44,7 @@ class TestReadOnly:
         with SessionLocal() as s:
             game_id = s.scalar(select(Game.id))
         assert client.get(f"/games/{game_id}").status_code == 200
-        assert client.get("/health").json() == {"ok": True}
+        assert client.get("/health").json()["ok"] is True
 
 
 class TestWritable:
